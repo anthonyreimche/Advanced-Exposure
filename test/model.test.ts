@@ -13,6 +13,7 @@ import {
   luminance,
   midtoneGamma,
   newtonStops,
+  snapTo,
   tonePixel,
   type Exposure,
   type Rgb,
@@ -80,19 +81,43 @@ describe("solvers", () => {
 
   it("bisect finds the last value whose measure stays within the limit", async () => {
     const result = await bisect(async (v) => v * v, { lo: 0, hi: 10, limit: 20, steps: 20 });
-    expect(result).toBeCloseTo(Math.sqrt(20), 3);
-    expect(await bisect(async () => 100, { lo: 0, hi: 10, limit: 20, steps: 10 })).toBe(0);
-    expect(await bisect(async () => 0, { lo: 0, hi: 10, limit: 20, steps: 10 })).toBe(10);
+    expect(result.value).toBeCloseTo(Math.sqrt(20), 3);
+    expect(result.inRange).toBe(true);
+    expect(result.reading).toBeCloseTo(result.value ** 2, 6);
+  });
+
+  it("bisect says when the limit lies past either end, with that end's reading", async () => {
+    expect(await bisect(async () => 100, { lo: 0, hi: 10, limit: 20, steps: 10 })).toEqual({ value: 0, inRange: false, reading: 100 });
+    expect(await bisect(async () => 3, { lo: 0, hi: 10, limit: 20, steps: 10 })).toEqual({ value: 10, inRange: false, reading: 3 });
   });
 
   it("bisect searches downwards when the measure falls as the value grows", async () => {
     const result = await bisect(async (v) => 10 - v, { lo: 0, hi: 10, limit: 4, steps: 20, falling: true });
-    expect(result).toBeCloseTo(6, 3);
+    expect(result.value).toBeCloseTo(6, 3);
+    expect(result.inRange).toBe(true);
+  });
+
+  it("bisect on whole values lands on the exact edge of a slider's range in eight steps", async () => {
+    let calls = 0;
+    const falling = async (v: number) => (calls++, v < -23 ? 1 : 0);
+    expect(await bisect(falling, { lo: -100, hi: 100, limit: 0.5, steps: 8, falling: true, whole: true })).toEqual({ value: -23, inRange: true, reading: 0 });
+    expect(calls).toBeLessThanOrEqual(10);
+    const rising = async (v: number) => (v > 57 ? 1 : 0);
+    expect((await bisect(rising, { lo: -100, hi: 100, limit: 0.5, steps: 8, whole: true })).value).toBe(57);
   });
 
   it("clampTo holds a value in its range", () => {
     expect(clampTo(7, { min: -5, max: 5 })).toBe(5);
     expect(clampTo(-7, { min: -5, max: 5 })).toBe(-5);
+  });
+
+  it("snapTo puts a value on its range's step, inside the range", () => {
+    expect(snapTo(0.0938, { min: -5, max: 5, step: 0.01 })).toBe(0.09);
+    expect(snapTo(0.3172846, { min: -2, max: 5, step: 0.01 })).toBe(0.32);
+    expect(snapTo(10.6, { min: -100, max: 100, step: 1 })).toBe(11);
+    expect(snapTo(72.4, { min: 50, max: 95, step: 1 })).toBe(72);
+    expect(snapTo(9, { min: -2, max: 5, step: 0.01 })).toBe(5);
+    expect(snapTo(-0.006, { min: -2, max: 2, step: 0.01 })).toBe(-0.01);
   });
 });
 
@@ -127,10 +152,44 @@ describe("exposePixel", () => {
     expect(at(1, { shadows: 100 })).toBeCloseTo(0, 10);
     expect(at(3, { highlights: -100 })).toBeCloseTo(-1.5, 10);
     expect(at(-2, { highlights: -100 })).toBeCloseTo(0, 10);
-    expect(at(4, { whites: 100 })).toBeCloseTo(1, 10);
-    expect(at(1, { whites: 100 })).toBeCloseTo(0, 10);
-    expect(at(-9, { blacks: -100 })).toBeCloseTo(-1, 10);
-    expect(at(-3, { blacks: -100 })).toBeCloseTo(0, 10);
+    expect(at(4, { whites: 100 })).toBeCloseTo(2, 10);
+    expect(at(0.5, { whites: 100 })).toBeCloseTo(0, 10);
+    expect(at(-6, { blacks: -100 })).toBeCloseTo(-6, 10);
+    expect(at(-6, { blacks: 100 })).toBeCloseTo(2, 10);
+    expect(at(-1.5, { blacks: -100 })).toBeCloseTo(0, 10);
+  });
+
+  describe("on the levels a photo has, through a plain sRGB output", () => {
+    const encode = (v: number) => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
+    const decode = (level: number) => {
+      const s = level / 255;
+      return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    };
+    const moved = (level: number, over: Partial<Exposure>) => encode(exposePixel(grey(decode(level)), p(over))[0]) - level;
+
+    it("lets Blacks move the dark levels about as far as Basic's Blacks does, and leaves the midtones", () => {
+      for (const level of [12, 20, 30, 40]) {
+        expect(moved(level, { blacks: -100 })).toBeLessThan(-6);
+        expect(moved(level, { blacks: 100 })).toBeGreaterThan(6);
+      }
+      expect(moved(20, { blacks: -100 })).toBeLessThan(-10);
+      expect(Math.abs(moved(90, { blacks: -100 }))).toBeLessThan(0.5);
+      expect(Math.abs(moved(118, { blacks: 100 }))).toBeLessThan(0.5);
+    });
+
+    // Real photos' darkest 0.1 % sit at levels 26 to 35 (ARW 30, NEF 35, CR3
+    // 26), which Basic's Blacks −100 takes to about level 5.
+    it("lets Blacks −100 take the darkest levels real photos hold down to the shadow warning level", () => {
+      for (const level of [16, 26, 30]) expect(encode(exposePixel(grey(decode(level)), p({ blacks: -100 }))[0])).toBeLessThanOrEqual(5);
+      expect(moved(40, { blacks: -100 })).toBeLessThan(-20);
+    });
+
+    it("lets Whites +100 clip the bright tones and Whites −100 bring back light well past white", () => {
+      expect(encode(Math.min(exposePixel(grey(decode(210)), p({ whites: 100 }))[0], 1))).toBeGreaterThanOrEqual(250);
+      expect(encode(exposePixel(grey(MIDDLE_GREY * 2 ** 4), p({ whites: -100 }))[0])).toBeLessThan(250);
+      expect(Math.abs(moved(118, { whites: 100 }))).toBeLessThan(0.5);
+      expect(Math.abs(moved(118, { whites: -100 }))).toBeLessThan(0.5);
+    });
   });
 
   it("keeps brightness in order at every extreme together", () => {

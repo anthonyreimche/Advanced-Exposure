@@ -7,7 +7,7 @@
 // (which also edits a mask's Black level and Midtones) and Preferences ▸
 // Advanced Exposure.
 
-import { EXT_ID, TONE_KEYS, exposureReset, toneKey, toneReset } from "./params";
+import { EXT_ID, TONE_KEYS, resetPatch, toneKey } from "./params";
 import { AdvancedExposurePanel } from "./Panel";
 import { initRuntime } from "./rt";
 import type { SafelightAPI } from "./safelight";
@@ -29,7 +29,9 @@ export function activate(host: SafelightAPI): void {
     modules: ["develop"],
     onReset: () => {
       const dev = host.stores.useDevelopStore.getState();
-      dev.setDynParams({ ...exposureReset(), ...toneReset() });
+      const patch = resetPatch(dev.paramBag);
+      if (Object.keys(patch).length === 0) return;
+      dev.setDynParams(patch);
       void dev.commitEdit("Advanced Exposure reset");
     },
     mask: { component: AdvancedExposurePanel, owns: TONE_KEYS.map(toneKey) },

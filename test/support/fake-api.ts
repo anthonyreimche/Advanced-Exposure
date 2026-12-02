@@ -11,18 +11,21 @@
 import * as React from "react";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import type {
+  AreaPick,
   AutoButtonProps,
   ButtonProps,
   CanvasPoint,
-  CanvasTool,
   CatalogPhoto,
   CatalogState,
   DevelopParams,
   DevelopState,
   FloatCaptureOptions,
   FloatFrame,
+  FrameUv,
+  FrameUvRect,
   HistogramData,
   LiveFloatCaptureOptions,
+  NoticeOptions,
   PanelContribution,
   ParamScope,
   PickDragTool,
@@ -35,7 +38,6 @@ import type {
   SettingsContribution,
   SliderProps,
   StackProps,
-  UITokens,
 } from "../../src/safelight";
 import { EXT_ID } from "../../src/params";
 
@@ -52,6 +54,11 @@ export interface RenderCall {
   kind: "view" | "photo";
   params: DevelopParams;
   options: LiveFloatCaptureOptions | FloatCaptureOptions | undefined;
+}
+
+/** A notice the extension posted, as it stands after its updates. */
+export interface Notice extends NoticeOptions {
+  closed: boolean;
 }
 
 export interface RigOptions {
@@ -73,16 +80,20 @@ export interface Rig {
   /** Basic's tone values as the photo holds them. */
   params(): ParamValues;
   commits: string[];
+  notices: Notice[];
   sliders(root: ParentNode): SliderProps[];
   settings: Map<string, unknown>;
   renders: RenderCall[];
   /** How float captures answer; null (the default) as without float targets. */
   setRender(render: (call: RenderCall) => FloatFrame | null): void;
-  setCanvasSize(width: number, height: number): void;
   pickDrag(): PickDragTool | null;
   dropPickDrag(): void;
-  canvasTool(): CanvasTool | null;
-  dropCanvasTool(): void;
+  /** The area pick waiting for the image, if any. */
+  areaPick(): AreaPick | null;
+  /** The person picks `area`: the waiting pick gets it and lets go. */
+  pickArea(area: FrameUvRect | FrameUv): void;
+  /** Escape, or another tool takes the canvas: the waiting pick is cancelled. */
+  cancelAreaPick(): void;
   viewValues(): Record<string, unknown> | null;
   develop: FakeDevelopStore;
   settle(): void;
@@ -100,31 +111,6 @@ export function fake<T extends object>(members: Partial<T>, path: string): T {
     },
   }) as T;
 }
-
-const TOKENS: UITokens = {
-  surface0: "var(--color-surface-0)",
-  surface1: "var(--color-surface-1)",
-  surface2: "var(--color-surface-2)",
-  surface3: "var(--color-surface-3)",
-  surface4: "var(--color-surface-4)",
-  border: "var(--color-border)",
-  borderSubtle: "var(--color-border-subtle)",
-  textPrimary: "var(--color-text-primary)",
-  textSecondary: "var(--color-text-secondary)",
-  textMuted: "var(--color-text-muted)",
-  accent: "var(--color-accent)",
-  accentHover: "var(--color-accent-hover)",
-  sliderFill: "var(--color-slider-fill)",
-  rating: "var(--color-rating)",
-  labelRed: "var(--color-label-red)",
-  labelYellow: "var(--color-label-yellow)",
-  labelGreen: "var(--color-label-green)",
-  labelBlue: "var(--color-label-blue)",
-  labelPurple: "var(--color-label-purple)",
-  white: "var(--color-white)",
-  fontMono: "var(--font-mono)",
-  fontCode: "var(--font-code)",
-};
 
 let histogramSerial = 0;
 
@@ -153,6 +139,7 @@ export function fakeApi(options: RigOptions = {}): Rig {
   const stages: ProcessingStageContribution[] = [];
   const settingsSections: SettingsContribution[] = [];
   const commits: string[] = [];
+  const notices: Notice[] = [];
   const renders: RenderCall[] = [];
   const settings = new Map<string, unknown>();
   const settingsListeners = new Set<(key: string, value: unknown) => void>();
@@ -160,9 +147,8 @@ export function fakeApi(options: RigOptions = {}): Rig {
   const sliderProps = new Map<number, SliderProps>();
   let nextSlider = 0;
   let render: (call: RenderCall) => FloatFrame | null = () => null;
-  let canvas = { width: 400, height: 300 };
   const pick = subscribable<PickDragTool | null>(null);
-  const tool = subscribable<CanvasTool | null>(null);
+  let areaPick: AreaPick | null = null;
   let viewValues: Record<string, unknown> | null = null;
   const maskId = options.maskId ?? null;
   const mask = create<{ bag: Record<string, unknown> }>()(() => ({ bag: {} }));
@@ -194,12 +180,8 @@ export function fakeApi(options: RigOptions = {}): Rig {
       };
       set({ params: paramsOf({ ...values, [key]: value }) });
     },
-    setDynParams: (patch) =>
-      set((s) => {
-        const next = { ...s.paramBag, ...patch };
-        for (const [key, value] of Object.entries(patch)) if (value === undefined) delete next[key];
-        return { paramBag: next };
-      }),
+    // As core: an undefined value is written, not deleted, so the key stays.
+    setDynParams: (patch) => set((s) => ({ paramBag: { ...s.paramBag, ...patch } })),
     commitEdit: async (label) => void commits.push(label),
   }));
 
@@ -209,6 +191,14 @@ export function fakeApi(options: RigOptions = {}): Rig {
   );
   const catalog = create<Pick<CatalogState, "photos">>()(() => ({ photos: [photo] }));
 
+  const scopeBag = () => (maskId ? mask.getState().bag : develop.getState().paramBag);
+  let committedBag: Readonly<Record<string, unknown>> = scopeBag();
+  // As core's history, which compares stored edits: a key holding undefined
+  // is no key at all.
+  const stored = (bag: Readonly<Record<string, unknown>>) => Object.keys(bag).filter((k) => bag[k] !== undefined);
+  const sameBag = (a: Readonly<Record<string, unknown>>, b: Readonly<Record<string, unknown>>) =>
+    stored(a).length === stored(b).length && stored(a).every((k) => k in b && Object.is(a[k], b[k]));
+
   function useParamScope(): ParamScope {
     const photoBag = develop((s) => s.paramBag);
     const maskBag = mask((s) => s.bag);
@@ -216,12 +206,22 @@ export function fakeApi(options: RigOptions = {}): Rig {
     return {
       maskId,
       getParam: (key) => (key in stored ? stored[key] : defaults.get(key)),
-      getParams: () => (maskId ? mask.getState().bag : develop.getState().paramBag),
+      getParams: scopeBag,
       setParams: (patch) => {
         if (!maskId) return develop.getState().setDynParams(patch);
-        mask.setState((s) => ({ bag: { ...s.bag, ...patch } }));
+        mask.setState((s) => {
+          const next = { ...s.bag, ...patch };
+          for (const [key, value] of Object.entries(patch)) if (value === undefined) delete next[key];
+          return { bag: next };
+        });
       },
-      commit: (label) => void commits.push(label),
+      // As core: an unchanged bag (a key stored at its default counts as a
+      // change from none) costs no step.
+      commit: (label) => {
+        if (sameBag(scopeBag(), committedBag)) return;
+        committedBag = scopeBag();
+        commits.push(label);
+      },
     };
   }
 
@@ -260,8 +260,15 @@ export function fakeApi(options: RigOptions = {}): Rig {
       Section: ({ title, right, children }: SectionProps) =>
         React.createElement("section", { "aria-label": typeof title === "string" ? title : undefined }, title, right, children),
       Row: ({ children, style }: RowProps) => React.createElement("div", { style }, children),
-      Stack: ({ children, style }: StackProps) => React.createElement("div", { style }, children),
-      tokens: TOKENS,
+      Stack: ({ children, gap, style }: StackProps) => React.createElement("div", { "data-gap": gap, style }, children),
+      notify: (posted) => {
+        const notice: Notice = { ...(typeof posted === "string" ? { message: posted } : posted), closed: false };
+        notices.push(notice);
+        return {
+          update: (next) => void Object.assign(notice, next),
+          close: () => void (notice.closed = true),
+        };
+      },
     },
     "api.ui",
   );
@@ -271,14 +278,12 @@ export function fakeApi(options: RigOptions = {}): Rig {
       useParamScope,
       usePickDragHeld: () => pick.use() !== null,
       setPickDrag: (t) => pick.set(t),
-      useCanvasToolHeld: () => tool.use() !== null,
-      setCanvasTool: (t) => tool.set(t),
-      framePoint: (el: Element, clientX: number, clientY: number) => {
-        const r = el.getBoundingClientRect();
-        return { x: clientX - r.left, y: clientY - r.top };
+      setAreaPick: (next) => {
+        const was = areaPick;
+        areaPick = next;
+        if (next) was?.onCancel?.();
       },
       setViewValues: (values) => void (viewValues = values),
-      captureFrame: async () => fake<ImageBitmap>({ width: canvas.width, height: canvas.height, close: () => undefined }, "bitmap"),
       captureFloatFrame: async (params, opts) => {
         const call: RenderCall = { kind: "view", params, options: opts };
         renders.push(call);
@@ -307,7 +312,6 @@ export function fakeApi(options: RigOptions = {}): Rig {
       components: fake<SafelightAPI["components"]>({ Slider, AutoButton }, "api.components"),
       ui,
       develop: developApi,
-      cursors: fake<SafelightAPI["cursors"]>({ resolve: (token: string) => (token === "pick" ? "cell" : "default") }, "api.cursors"),
       stores: fake<SafelightAPI["stores"]>(
         { useDevelopStore: storeOf<DevelopState, FakeDevelop>(develop, "develop state"), useCatalogStore: storeOf<CatalogState, Pick<CatalogState, "photos">>(catalog, "catalog state") },
         "api.stores",
@@ -342,6 +346,7 @@ export function fakeApi(options: RigOptions = {}): Rig {
       return { exposure: p.exposure, contrast: p.contrast, highlights: p.highlights, shadows: p.shadows, whites: p.whites, blacks: p.blacks };
     },
     commits,
+    notices,
     sliders: (root) =>
       [...root.querySelectorAll("[data-slider]")].map((el) => {
         const props = sliderProps.get(Number(el.getAttribute("data-slider")));
@@ -351,11 +356,19 @@ export function fakeApi(options: RigOptions = {}): Rig {
     settings,
     renders,
     setRender: (r) => void (render = r),
-    setCanvasSize: (width, height) => void (canvas = { width, height }),
     pickDrag: pick.get,
     dropPickDrag: () => pick.set(null),
-    canvasTool: tool.get,
-    dropCanvasTool: () => tool.set(null),
+    areaPick: () => areaPick,
+    pickArea: (area) => {
+      const was = areaPick;
+      areaPick = null;
+      was?.onPick(area);
+    },
+    cancelAreaPick: () => {
+      const was = areaPick;
+      areaPick = null;
+      was?.onCancel?.();
+    },
     viewValues: () => viewValues,
     develop,
     settle: () => develop.setState({ histogram: fake<HistogramData>({}, `histogram#${++histogramSerial}`) }),

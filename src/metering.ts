@@ -100,15 +100,6 @@ export function peakQuantile(f: Frame, q: number): number | null {
   return quantile(peaks, q);
 }
 
-/** The `q` quantile of the luminance; null on a blank frame. */
-export function luminanceQuantile(f: Frame, q: number): number | null {
-  if (blank(f)) return null;
-  const n = f.width * f.height;
-  const values = new Float32Array(n);
-  for (let i = 0; i < n; i++) values[i] = pixelLuminance(f, i);
-  return quantile(values, q);
-}
-
 /** The share of pixels with a channel at or above `level`; null on a blank frame. */
 export function shareAtOrAbove(f: Frame, level: number): number | null {
   if (blank(f)) return null;
@@ -120,13 +111,18 @@ export function shareAtOrAbove(f: Frame, level: number): number | null {
   return hits / n;
 }
 
-/** The share of pixels with every channel at or below `level`; null on a blank frame. */
-export function shareAtOrBelow(f: Frame, level: number): number | null {
+/** Which channels must be at or below the shadow warning level for a pixel
+ *  to count as crushed. */
+export type ShadowRule = "all" | "any";
+
+/** The share of crushed pixels at `level` by `rule`; null on a blank frame. */
+export function shareAtOrBelow(f: Frame, level: number, rule: ShadowRule = "all"): number | null {
   if (blank(f)) return null;
   const n = f.width * f.height;
   let hits = 0;
   for (let i = 0; i < n; i++) {
-    if (f.data[4 * i] <= level && f.data[4 * i + 1] <= level && f.data[4 * i + 2] <= level) hits++;
+    const [r, g, b] = [f.data[4 * i] <= level, f.data[4 * i + 1] <= level, f.data[4 * i + 2] <= level];
+    if (rule === "all" ? r && g && b : r || g || b) hits++;
   }
   return hits / n;
 }

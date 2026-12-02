@@ -28,6 +28,13 @@ export const MIDDLE_GREY = 0.18;
 
 export const clampTo = (v: number, r: Range): number => Math.min(Math.max(v, r.min), r.max);
 
+/** `v` on the nearest step from `r.min`, as core's Slider snaps a drag: the
+ *  Slider prints the value it is given unrounded. */
+export const snapTo = (v: number, r: Required<Range>): number => {
+  const decimals = (String(r.step).split(".")[1] ?? "").length;
+  return Number((Math.round((clampTo(v, r) - r.min) / r.step) * r.step + r.min).toFixed(decimals));
+};
+
 export const luminance = (rgb: Readonly<Rgb>): number => 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
 
 /** The power on luminance that moves middle grey `stops` and keeps 0 and 1. */
@@ -51,8 +58,9 @@ export interface Exposure {
   ev: number;
   /** −100 to 100: stops scaled about middle grey by 1 ± 0.5. */
   contrast: number;
-  /** −100 to 100 each: up to 1.5 stops (Highlights, Shadows) or 1 stop
-   *  (Whites, Blacks) for their band. */
+  /** −100 to 100 each, moving their band: up to 1.5 stops (Highlights,
+   *  Shadows), 2 stops (Whites, Blacks lifting) or 6 stops (Blacks
+   *  lowering). */
   highlights: number;
   shadows: number;
   whites: number;
@@ -91,8 +99,18 @@ const smoothstep = (lo: number, hi: number, x: number): number => {
   return t * t * (3 - 2 * t);
 };
 
+/** Blacks' reach at −100 and at +100, in stops. Lowering steepens the band, so
+ *  only lifting is held under the slope bound below; the deeper reach takes a
+ *  photo's darkest levels (about 26 to 35 on real photos) to the shadow
+ *  warning level, as Basic's Blacks does. */
+const BLACKS_CRUSH = 6;
+const BLACKS_LIFT = 2;
+
 /** Stops from middle grey through Contrast, then each band in turn. Each step
- *  keeps its input's order (its slope stays above zero), so the whole does. */
+ *  keeps its input's order (its slope stays above zero), so the whole does: a
+ *  band raising up to A stops over a smoothstep W stops wide needs A < W / 1.5.
+ *  On a plain sRGB output Whites begins above level 138 and Blacks below
+ *  level 71, so both move tones a photo has, not only those past its ends. */
 export function toneStops(stops: number, p: Exposure): number {
   const c = clampTo(p.contrast, EXPOSURE_RANGES.contrast) / 100;
   const s = clampTo(p.shadows, EXPOSURE_RANGES.shadows) / 100;
@@ -102,8 +120,8 @@ export function toneStops(stops: number, p: Exposure): number {
   let e = stops * (1 + 0.5 * c);
   e += 1.5 * s * (1 - smoothstep(-4.5, 0, e));
   e += 1.5 * h * smoothstep(-1, 2.5, e);
-  e += w * smoothstep(1.5, 3.5, e);
-  e += b * (1 - smoothstep(-8, -3.5, e));
+  e += 2 * w * smoothstep(0.5, 4, e);
+  e += (b < 0 ? BLACKS_CRUSH : BLACKS_LIFT) * b * (1 - smoothstep(-5.5, -1.5, e));
   return e;
 }
 
@@ -165,23 +183,38 @@ export interface BisectOptions {
   /** The measure falls as the value grows: find the lowest value within the
    *  limit instead of the highest. */
   falling?: boolean;
+  /** Try whole values only, for a slider whose step is 1, so the answer is
+   *  the exact edge: eight steps cover up to 256 values. */
+  whole?: boolean;
+}
+
+export interface Bisection {
+  value: number;
+  /** False when the limit lies past an end of the range: `value` is then that
+   *  end, and no value in the range meets the limit exactly. */
+  inRange: boolean;
+  /** The measure at `value`. */
+  reading: number;
 }
 
 /** The highest value in [lo, hi] whose measure stays at or under `limit` (the
  *  lowest with `falling`), for a measure monotonic in the value. */
 export async function bisect(
   measure: (v: number) => Promise<number>,
-  { lo, hi, limit, steps, falling = false }: BisectOptions,
-): Promise<number> {
-  const within = async (v: number) => (await measure(v)) <= limit;
+  { lo, hi, limit, steps, falling = false, whole = false }: BisectOptions,
+): Promise<Bisection> {
   const [good, bad] = falling ? [hi, lo] : [lo, hi];
-  if (await within(bad)) return bad;
-  if (!(await within(good))) return good;
-  let ok = good;
+  const atBad = await measure(bad);
+  if (atBad <= limit) return { value: bad, inRange: false, reading: atBad };
+  const atGood = await measure(good);
+  if (atGood > limit) return { value: good, inRange: false, reading: atGood };
+  let ok = { value: good, inRange: true, reading: atGood };
   let fail = bad;
   for (let i = 0; i < steps; i++) {
-    const mid = (ok + fail) / 2;
-    if (await within(mid)) ok = mid;
+    if (whole && Math.abs(fail - ok.value) <= 1) break;
+    const mid = whole ? Math.trunc((ok.value + fail) / 2) : (ok.value + fail) / 2;
+    const reading = await measure(mid);
+    if (reading <= limit) ok = { value: mid, inRange: true, reading };
     else fail = mid;
   }
   return ok;

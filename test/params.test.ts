@@ -66,5 +66,8 @@ describe("the threshold view", () => {
       "advanced-exposure.threshold.low": 0.02,
     });
     expect(thresholdView("shadows", { high: 1, low: 0 })["advanced-exposure.threshold.mode"]).toBe(2);
+    expect(thresholdView("shadows", { high: 1, low: 0, shadowRule: "all" })["advanced-exposure.threshold.mode"]).toBe(2);
+    expect(thresholdView("shadows", { high: 1, low: 0, shadowRule: "any" })["advanced-exposure.threshold.mode"]).toBe(3);
+    expect(thresholdView("highlights", { high: 1, low: 0, shadowRule: "any" })["advanced-exposure.threshold.mode"]).toBe(1);
   });
 });

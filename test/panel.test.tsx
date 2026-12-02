@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { activate } from "../src/index";
 import { THRESHOLD_STAGE_ID, exposureKey, readExposure, toneKey } from "../src/params";
-import { AdvancedExposurePanel, SpotOverlay } from "../src/Panel";
+import { AdvancedExposurePanel } from "../src/Panel";
 import { React } from "../src/rt";
 import { KEYS } from "../src/settings";
 import type { FloatFrame } from "../src/safelight";
@@ -82,12 +82,121 @@ describe("rows", () => {
     expect(rig.commits).toEqual(["Advanced Exposure compression threshold"]);
   });
 
+  it("shows each value on its row's step, leaving the bag as it is", () => {
+    const { rig, slider } = setup({ bag: { [exposureKey("ev")]: 0.0938, [exposureKey("contrast")]: 10.6, [toneKey("black")]: 0.3172846 } });
+    expect(slider("Exposure").value).toBe(0.09);
+    expect(slider("Contrast").value).toBe(11);
+    expect(slider("Black level").value).toBe(0.32);
+    expect(rig.bag()[exposureKey("ev")]).toBe(0.0938);
+  });
+
+  it("groups the rows in tight stacks, the groups further apart", () => {
+    const { rig, view } = setup();
+    const group = (label: string) => {
+      const el = [...view.container.querySelectorAll("[data-slider]")].find((e) => e.textContent?.startsWith(`${label} `));
+      return el?.parentElement;
+    };
+    const exposure = group("Exposure");
+    expect(exposure?.getAttribute("data-gap")).toBe("2");
+    expect(rig.sliders(exposure ?? view.container).map((s) => s.label)).toEqual(["Exposure", "Contrast", "Highlights", "Shadows", "Whites", "Blacks"]);
+    expect(group("Amount")?.getAttribute("data-gap")).toBe("2");
+    expect(group("Black level")?.getAttribute("data-gap")).toBe("2");
+  });
+
+  it("spaces the panel as Basic and Detail do: Auto's own margin above the rows, 4 px between groups", () => {
+    const { view } = setup();
+    const root = view.container.firstElementChild;
+    const auto = screen.getByRole("button", { name: "Auto" });
+    expect(auto.parentElement).toBe(root);
+    expect(root?.getAttribute("data-gap")).toBe("0");
+    const groups = auto.nextElementSibling;
+    expect(groups?.getAttribute("data-gap")).toBe("4");
+    expect(groups?.querySelector('section[aria-label="Highlight compression"]')?.parentElement).toBe(groups);
+    expect(groups?.querySelector('section[aria-label="Series"]')?.parentElement).toBe(groups);
+  });
+
+  it("adds no undo step for a reset of a row the photo holds no value for", () => {
+    const { rig, slider } = setup();
+    for (const label of ["Exposure", "Whites", "Blacks", "Amount", "Threshold", "Black level", "Midtones"]) {
+      const row = slider(label);
+      act(() => {
+        row.onChange(row.defaultValue ?? 0);
+        row.onCommit?.();
+      });
+    }
+    expect(rig.bag()).toEqual({});
+    expect(rig.commits).toEqual([]);
+  });
+
+  it("adds no step for a second or third reset of a row the photo holds no value for", () => {
+    const { rig, slider } = setup();
+    for (const label of ["Whites", "Blacks", "Shadows", "Midtones"]) {
+      for (let i = 0; i < 3; i++) {
+        const row = slider(label);
+        act(() => {
+          row.onChange(row.defaultValue ?? 0);
+          row.onCommit?.();
+        });
+      }
+    }
+    expect(Object.values(rig.bag()).filter((v) => v !== undefined)).toEqual([]);
+    expect(rig.commits).toEqual([]);
+  });
+
+  it("adds no step for a drag that ends where an unset row started, and one for a real change", () => {
+    const { rig, slider } = setup({ bag: { [exposureKey("contrast")]: 30 } });
+    act(() => slider("Whites").onChange(12));
+    act(() => slider("Whites").onChange(0));
+    act(() => slider("Whites").onCommit?.());
+    expect(rig.bag()).toEqual({ [exposureKey("contrast")]: 30 });
+    expect(rig.commits).toEqual([]);
+    act(() => {
+      slider("Contrast").onChange(0);
+      slider("Contrast").onCommit?.();
+    });
+    expect(rig.bag()).toEqual({ [exposureKey("contrast")]: 0 });
+    expect(rig.commits).toEqual(["Advanced Exposure contrast"]);
+    act(() => slider("Whites").onChange(15));
+    act(() => slider("Whites").onCommit?.());
+    expect(rig.bag()[exposureKey("whites")]).toBe(15);
+    expect(rig.commits).toEqual(["Advanced Exposure contrast", "Advanced Exposure whites"]);
+  });
+
+  it("adds no step for a reset of an unset row in a mask", () => {
+    const { rig, slider } = setup({ maskId: "m1" });
+    act(() => {
+      slider("Midtones").onChange(0);
+      slider("Midtones").onCommit?.();
+    });
+    expect(rig.maskBag()).toEqual({});
+    expect(rig.commits).toEqual([]);
+  });
+
   it("edits Black level and Midtones in its own stage's bag", () => {
     const { rig, slider } = setup();
     expect(slider("Black level")).toMatchObject({ min: -2, max: 5, step: 0.01, defaultValue: 0 });
     expect(slider("Midtones")).toMatchObject({ min: -2, max: 2, step: 0.01, defaultValue: 0 });
     act(() => slider("Midtones").onChange(0.6));
     expect(rig.bag()).toEqual({ [toneKey("midtones")]: 0.6 });
+  });
+
+  it("insets the photo's panel as core's panels do, and leaves a mask's rows to the mask card", () => {
+    const { view } = setup();
+    expect((view.container.firstElementChild as HTMLElement).style.padding).toBe("12px");
+    cleanup();
+    const masked = setup({ maskId: "m1" });
+    expect((masked.view.container.firstElementChild as HTMLElement).style.padding).toBe("");
+  });
+
+  it("heads Black level and Midtones with their own section, apart from Highlight compression", () => {
+    const { rig, view } = setup();
+    const section = (title: string) => {
+      const found = view.container.querySelector(`section[aria-label="${title}"]`);
+      if (!found) throw new Error(`no ${title} section`);
+      return found;
+    };
+    expect(labels(rig, section("Highlight compression"))).toEqual(["Amount", "Threshold"]);
+    expect(labels(rig, section("Black level and midtones"))).toEqual(["Black level", "Midtones"]);
   });
 
   it("offers only Black level and Midtones in a mask, writing the mask's bag", () => {
@@ -111,7 +220,19 @@ describe("auto", () => {
     await flush();
     expect(rig.bag()[exposureKey("ev")]).toBe(3);
     expect(rig.commits).toEqual(["Advanced Exposure auto (Average)"]);
-    expect(screen.getByRole("status").textContent).toBe("Exposure +3.00 EV");
+    expect(rig.notices).toEqual([{ message: "Exposure +3.00 EV", tone: "success", progress: null, closed: false }]);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("shows a measurement under way as a notice, and a failure as a warning", async () => {
+    const { rig } = setup();
+    rig.setRender(() => null);
+    fireEvent.click(screen.getByRole("button", { name: "Auto" }));
+    expect(rig.notices).toEqual([{ message: "Measuring…", progress: 0, closed: false }]);
+    await flush();
+    expect(rig.notices).toEqual([
+      { message: "Couldn't measure the photo: this graphics card has no float render targets.", tone: "warning", progress: null, closed: false },
+    ]);
   });
 
   it("keeps the mode, intensity and target as preferences", () => {
@@ -125,6 +246,39 @@ describe("auto", () => {
     act(() => slider("Target").onCommit?.());
     expect(rig.settings.get(KEYS.target)).toBe(-0.7);
     expect(rig.bag()).toEqual({});
+  });
+
+  it("snaps a typed Target to its 0.1 step, shown and saved", () => {
+    const { rig, slider } = setup();
+    act(() => slider("Target").onChange(0.37));
+    expect(slider("Target").value).toBe(0.4);
+    act(() => slider("Target").onCommit?.());
+    expect(rig.settings.get(KEYS.target)).toBe(0.4);
+    expect(slider("Target").value).toBe(0.4);
+    act(() => {
+      slider("Target").onChange(1.04);
+      slider("Target").onCommit?.();
+    });
+    expect(rig.settings.get(KEYS.target)).toBe(1);
+  });
+
+  it("shows a stored off-step Target on its step", () => {
+    const { rig, slider } = setup();
+    act(() => rig.api.settings.set(KEYS.target, 0.37));
+    expect(slider("Target").value).toBe(0.4);
+  });
+
+  it("saves the Target's reset, which core sends as a change and a commit in one go", () => {
+    const { rig, slider } = setup();
+    act(() => rig.api.settings.set(KEYS.target, 1.1));
+    const target = slider("Target");
+    expect(target.value).toBe(1.1);
+    act(() => {
+      target.onChange(0);
+      target.onCommit?.();
+    });
+    expect(rig.settings.get(KEYS.target)).toBe(0);
+    expect(slider("Target").value).toBe(0);
   });
 
   it("sets one value on Shift+double-click: Exposure, Whites, Blacks and Black level offer it", () => {
@@ -147,35 +301,38 @@ describe("auto", () => {
     const { rig } = setup();
     act(() => rig.api.settings.set(KEYS.mode, "spot"));
     fireEvent.click(screen.getByRole("button", { name: "Auto" }));
-    act(() => rig.dropCanvasTool());
-    expect(screen.getByRole("status").textContent).toBe("");
-    const overlay = render(React.createElement(SpotOverlay, { rect: { x: 0, y: 0, w: 400, h: 300 } }));
-    const surface = overlay.getByTestId("spot-surface");
-    fireEvent.pointerDown(surface, { clientX: 100, clientY: 60, pointerId: 1, button: 0 });
-    fireEvent.pointerUp(surface, { clientX: 100, clientY: 60, pointerId: 1 });
+    expect(rig.notices).toEqual([{ message: "Drag a rectangle on the image, or click a spot. Esc cancels.", closed: false }]);
+    act(() => rig.cancelAreaPick());
+    expect(rig.notices[0]?.closed).toBe(true);
     await flush();
     expect(rig.commits).toEqual([]);
   });
 
-  it("arms a rectangle on the image for Spot weighted, and meters it on release", async () => {
+  it("drops the first hint when Auto is pressed again before a pick", () => {
     const { rig } = setup();
     act(() => rig.api.settings.set(KEYS.mode, "spot"));
     fireEvent.click(screen.getByRole("button", { name: "Auto" }));
-    const tool = rig.canvasTool();
-    expect(tool).not.toBeNull();
-    expect(tool?.zoomable).toBe(true);
-    expect(screen.getByRole("status").textContent).toBe("Drag a rectangle on the image, or click a spot. Esc cancels.");
-    const overlay = render(React.createElement(SpotOverlay, { rect: { x: 0, y: 0, w: 400, h: 300 } }));
-    const surface = overlay.getByTestId("spot-surface");
-    expect(surface.style.cursor).toBe("cell");
-    vi.spyOn(surface, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 0, width: 400, height: 300 }));
-    fireEvent.pointerDown(surface, { clientX: 100, clientY: 60, pointerId: 1, button: 0 });
-    fireEvent.pointerMove(surface, { clientX: 200, clientY: 150, pointerId: 1 });
-    fireEvent.pointerUp(surface, { clientX: 200, clientY: 150, pointerId: 1 });
+    fireEvent.click(screen.getByRole("button", { name: "Auto" }));
+    expect(rig.notices.map((n) => n.closed)).toEqual([true, false]);
+    expect(rig.areaPick()).not.toBeNull();
+  });
+
+  it("waits for an area of the image for Spot weighted, and meters it once picked", async () => {
+    const { rig } = setup();
+    act(() => rig.api.settings.set(KEYS.mode, "spot"));
+    fireEvent.click(screen.getByRole("button", { name: "Auto" }));
+    expect(rig.areaPick()).not.toBeNull();
+    expect(rig.notices).toEqual([{ message: "Drag a rectangle on the image, or click a spot. Esc cancels.", closed: false }]);
+    act(() => rig.pickArea({ x0: 0.25, y0: 0.2, x1: 0.5, y1: 0.5 }));
     await flush();
-    expect(rig.canvasTool()).toBeNull();
+    expect(rig.areaPick()).toBeNull();
+    expect(rig.renders.length).toBeGreaterThan(0);
     expect(rig.renders.every((c) => c.kind === "view")).toBe(true);
     expect(rig.commits).toEqual(["Advanced Exposure auto (Spot weighted)"]);
+    expect(rig.notices.map((n) => [n.message, n.closed])).toEqual([
+      ["Drag a rectangle on the image, or click a spot. Esc cancels.", true],
+      [expect.stringMatching(/^Exposure /), false],
+    ]);
   });
 });
 
@@ -204,6 +361,16 @@ describe("threshold view", () => {
     }
   });
 
+  it("marks crushed pixels by the shadow warning's rule, the one Shift+double-click on Blacks counts by", () => {
+    const { rig, slider } = setup();
+    act(() => slider("Blacks").onModifierPreview?.(true));
+    expect(rig.viewValues()?.[`${THRESHOLD_STAGE_ID}.mode`]).toBe(2);
+    act(() => slider("Blacks").onModifierPreview?.(false));
+    act(() => rig.api.settings.set(KEYS.shadowRule, "any"));
+    act(() => slider("Blacks").onModifierPreview?.(true));
+    expect(rig.viewValues()?.[`${THRESHOLD_STAGE_ID}.mode`]).toBe(3);
+  });
+
   it("is never part of the edit", () => {
     const { rig, slider } = setup();
     act(() => slider("Whites").onModifierPreview?.(true));
@@ -224,7 +391,14 @@ describe("series", () => {
     const button = screen.getByRole("button", { name: "Undo camera EC (+0.70 EV)" });
     fireEvent.click(button);
     expect(rig.bag()[exposureKey("ev")]).toBe(-0.7);
-    expect(screen.getByRole("status").textContent).toBe("Exposure −0.70 EV");
+    expect(rig.notices).toEqual([{ message: "Exposure −0.70 EV", tone: "success", closed: false }]);
+  });
+
+  it("keeps Measure and Match together when the row wraps", () => {
+    setup({ cameraEc: 2.67 });
+    const pair = screen.getByRole("button", { name: "Measure" }).parentElement;
+    expect(pair?.contains(screen.getByRole("button", { name: "Match" }))).toBe(true);
+    expect(pair?.contains(screen.getByRole("button", { name: "Undo camera EC (+2.67 EV)" }))).toBe(false);
   });
 
   it("disables Undo camera EC when the camera recorded none", () => {
@@ -236,7 +410,7 @@ describe("series", () => {
     const { rig } = setup();
     fireEvent.click(screen.getByRole("button", { name: "Measure" }));
     expect(rig.pickDrag()).not.toBeNull();
-    act(() => rig.pickDrag()?.onPress?.(point(200, 150)));
+    act(() => rig.pickDrag()?.onPress?.(point(200, 150), { x: 0.5, y: 0.5 }));
     await flush();
     expect(rig.pickDrag()).toBeNull();
     expect(rig.settings.get(KEYS.match)).toBeCloseTo(0.045, 6);
@@ -248,7 +422,7 @@ describe("series", () => {
       }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Match" }));
-    act(() => rig.pickDrag()?.onPress?.(point(200, 150)));
+    act(() => rig.pickDrag()?.onPress?.(point(200, 150), { x: 0.5, y: 0.5 }));
     await flush();
     expect(rig.bag()[exposureKey("ev")]).toBe(2);
     expect(rig.commits).toEqual(["Advanced Exposure match"]);

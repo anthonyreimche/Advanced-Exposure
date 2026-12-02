@@ -74,11 +74,29 @@ Maths (model.ts `exposePixel`, linear Rec.709, `L` the Rec.709 luminance):
    - Contrast: `e ← e·(1 + 0.5c)`.
    - Shadows: `e ← e + 1.5s·(1 − smoothstep(−4.5, 0, e))`.
    - Highlights: `e ← e + 1.5h·smoothstep(−1, 2.5, e)`.
-   - Whites: `e ← e + w·smoothstep(1.5, 3.5, e)`.
-   - Blacks: `e ← e + b·(1 − smoothstep(−8, −3.5, e))`.
+   - Whites: `e ← e + 2w·smoothstep(0.5, 4, e)`.
+   - Blacks: `e ← e + B·b·(1 − smoothstep(−5.5, −1.5, e))`, with `B` = 6 when
+     lowering (`b < 0`) and 2 when lifting.
 
    Here `c, s, h, w, b` are each slider ÷ 100. Each step's slope stays above
-   zero, so brightness keeps its order at every setting. The colour is scaled
+   zero, so brightness keeps its order at every setting: a band that raises up
+   to A stops over a smoothstep W stops wide needs A < W/1.5. A band that
+   lowers only steepens, so Blacks' deeper reach downwards keeps the order too.
+
+   Whites and Blacks were 1 stop over `smoothstep(1.5, 3.5)` and
+   `1 − smoothstep(−8, −3.5)` up to 1.0.1. Those bands lay past the tones
+   real photos hold: Blacks at −100 moved under 0.25 % of the pixels by more
+   than two levels, and neither slider's Shift+double-click reached the
+   warning levels on any test photo at its as-shot exposure. On a plain sRGB
+   output the bands now begin above level 138 (Whites) and below level 71
+   (Blacks). Blacks first lowered by 2 stops too, which took level 30 only to
+   about level 8 and left real photos' darkest 0.1 % (levels 26 to 35 on the
+   ARW, NEF and CR3 tested) at 10 to 16, short of the shadow warning level
+   that Basic's Blacks −100 reaches. Lowering now reaches 6 stops: at −100
+   Blacks takes level 30 to about 3, level 35 to about 8, level 40 to about 16
+   and level 55 to about 45, and leaves level 71 and up alone. Whites at +100 clips from about level 207 up, and
+   at −100 brings light up to about 1.9 stops past white back under the
+   warning level. The colour is scaled
    by `0.18·2^e / L`, which keeps hue and saturation ratios. Contrast pivots on
    middle grey.
 3. Highlight compression, when Amount > 0. With `n` the brightest channel and
@@ -120,14 +138,51 @@ They now write `advanced-exposure.exposure.*` (and `advanced-exposure.tone.black
 - Scene modes measure at the scene point with Black level and Midtones at
   rest, solving for `ev` by Newton steps in stops (at most 4 renders).
 - Output modes and Whites/Blacks bisect on the output with the whole edit (at
-  most 10 renders).
+  most 10 renders). Whites and Blacks bisect on whole slider values, so eight
+  steps land on the exact edge of the clip share.
+- Whites, Blacks and Black level count on the view's output at full size
+  (`captureFloatFrame`, `maxEdge: Infinity`, the Develop render resolution),
+  not the photo's 640 px frame. They are a hard clip, and the small frame
+  averages away the noise in the darkest pixels: with the 0.1 % share met
+  there, the full-size frame crushed 0.18 to 0.59 % (NEF 0.59, RW2 0.53, ARW
+  0.32, CR3 0.18), and Whites showed the same gap. The first trial reads both
+  frames; when the view's frame hasn't the photo's shape (zoomed in on part
+  of it) or can't be read, the small frame stands in and the notice says so.
+  The preference **Auto clip measurement** picks the small frame for speed.
+- Black level bisects on the output with the whole edit too, in hundredths
+  (its step), so ten steps land on the exact edge (at most 12 renders). It
+  first took the clip share's luminance quantile on the scene; that left a
+  dark pixel with one bright channel uncrushed, and the tone mapping after
+  the tone stage moved the levels again, so the clipping view marked far less
+  than the clip share (a NEF: 0.000 % marked, its darkest 0.1 % still at
+  level 34).
+- Blacks and Black level count a crushed pixel by the Shadow warning counts preference:
+  every channel at or below the shadow warning level (the default, as core's
+  shadow clipping warning counts) or any channel. Whites counts a pixel with
+  any channel at or above the highlight warning level.
+- When the clip share lies past either end of Whites', Blacks' or Black
+  level's range, the
+  value is left as it was and the result is a failure giving the share at
+  that end, never a success at the end.
 - Each puts its trial values in the render's param bag.
 
 ## Clipping view
 
-`advanced-exposure.threshold`, unchanged: a view-only output-encode stage
-driven by `setViewValues` while a slider is dragged with Alt or Ctrl. It never
-reaches the edit, an export, a thumbnail or a measurement (GPU-tested).
+`advanced-exposure.threshold`: a view-only output-encode stage driven by
+`setViewValues` while a slider is dragged with Alt or Ctrl. It never reaches
+the edit, an export, a thumbnail or a measurement (GPU-tested).
+
+Its modes count pixels as Auto does, so the view and Shift+double-click agree:
+
+| Mode | Shows | Counts as |
+|---|---|---|
+| 1 | clipped channels in their colours on black | Whites: any channel at or above the level |
+| 2 | crushed pixels black on white | Blacks and Black level, rule "every channel" |
+| 3 | crushed channels marked on white | Blacks and Black level, rule "any channel" |
+
+The shadows view first marked each channel on its own while Auto counted only
+pixels crushed in every channel: on a NEF, Blacks at −4 coloured about half
+the frame while Shift+double-click found 0 % at −100.
 
 ## Speed
 

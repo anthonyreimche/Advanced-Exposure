@@ -42,8 +42,28 @@ describe("activate", () => {
     const rig = fakeApi({ bag: { [exposureKey("ev")]: 1.2, [exposureKey("whites")]: -10, [toneKey("black")]: 2, "other.stage.amount": 1 } });
     activate(rig.api);
     rig.panels[0].onReset?.();
-    expect(rig.bag()).toEqual({ ...exposureReset(), ...toneReset(), "other.stage.amount": 1 });
+    const resets: Record<string, number> = { ...exposureReset(), ...toneReset() };
+    expect(rig.bag()).toEqual({
+      [exposureKey("ev")]: resets[exposureKey("ev")],
+      [exposureKey("whites")]: resets[exposureKey("whites")],
+      [toneKey("black")]: resets[toneKey("black")],
+      "other.stage.amount": 1,
+    });
     expect(rig.commits).toEqual(["Advanced Exposure reset"]);
+  });
+
+  it("adds no undo step and writes nothing when a reset would change nothing", () => {
+    const clean = fakeApi({ bag: { "other.stage.amount": 1 } });
+    activate(clean.api);
+    clean.panels[0].onReset?.();
+    expect(clean.bag()).toEqual({ "other.stage.amount": 1 });
+    expect(clean.commits).toEqual([]);
+
+    const atDefaults = fakeApi({ bag: { ...exposureReset(), ...toneReset() } });
+    activate(atDefaults.api);
+    atDefaults.panels[0].onReset?.();
+    expect(atDefaults.bag()).toEqual({ ...exposureReset(), ...toneReset() });
+    expect(atDefaults.commits).toEqual([]);
   });
 
   it("names its contributions under the manifest's id", () => {
@@ -53,10 +73,10 @@ describe("activate", () => {
   });
 
   it("carries one version and licence in the manifest and the package, and needs the core with the open tone anchor and Slider auto", () => {
-    expect(manifest.version).toBe("1.0.1");
+    expect(manifest.version).toBe("1.0.2");
     expect(pkg.version).toBe(manifest.version);
     expect(manifest.license).toBe("GPL-3.0-or-later");
     expect(pkg.license).toBe(manifest.license);
-    expect(manifest.minAppVersion).toBe("3.2.8");
+    expect(manifest.minAppVersion).toBe("3.2.9");
   });
 });

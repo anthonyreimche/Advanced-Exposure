@@ -1,15 +1,16 @@
 // Auto, per-slider auto, Measure and Match on the open photo. The exposure
 // stage runs ahead of the tone mapping (and of Basic's tone block, when Basic
 // is installed), so a reading can't be placed in closed form: scene modes take
-// Newton steps in stops (newtonStops), output modes and Whites/Blacks bisect
-// (bisect), each step a fresh small float render with the trial value in the
-// render's param bag. Scene readings are taken with Black level and Midtones
-// at rest, so they meter the light the exposure stage hands on; output
-// readings with the whole edit, as it would clip. Each result is one undo
-// step; a photo that changed while a measurement was in flight gets nothing.
+// Newton steps in stops (newtonStops), output modes, Whites, Blacks and Black
+// level bisect (bisect), each step a fresh float render with the trial value
+// in the render's param bag. Scene readings are taken with Black level and
+// Midtones at rest, so they meter the light the exposure stage hands on;
+// output readings with the whole edit, as it would clip. Whites, Blacks and
+// Black level count clipped pixels at full size (clipFrames). Each result is
+// one undo step; a photo that changed while a measurement was in flight gets
+// nothing.
 
 import {
-  luminanceQuantile,
   meteredValue,
   peakQuantile,
   shareAtOrAbove,
@@ -19,10 +20,10 @@ import {
   type Uv,
   type UvRect,
 } from "./metering";
-import { EXPOSURE_RANGES, MIDDLE_GREY, TONE_RANGES, bisect, clampTo, newtonStops, type Exposure } from "./model";
-import { exposurePatch, readExposure, tonePatch, toneReset } from "./params";
+import { EXPOSURE_RANGES, MIDDLE_GREY, TONE_RANGES, bisect, clampTo, newtonStops, type Exposure, type Tone } from "./model";
+import { exposurePatch, readExposure, readTone, tonePatch, toneReset, type Bag } from "./params";
 import { api } from "./rt";
-import type { CanvasPoint, CatalogPhoto, DevelopParams, DevelopState, StageSpace } from "./safelight";
+import type { CatalogPhoto, DevelopParams, DevelopState, FrameUv, StageSpace } from "./safelight";
 import { KEYS, MODE_LABEL, type Prefs } from "./settings";
 
 export type AutoResult = { kind: "done"; status: string } | { kind: "failed"; reason: string };
@@ -33,6 +34,9 @@ const EV_RANGE = EXPOSURE_RANGES.ev;
 const NEWTON = { tolerance: 0.01, maxSteps: 4, range: EV_RANGE };
 /** Bisection steps between the two ends: ten renders in all. */
 const BISECT_STEPS = 8;
+/** Black level bisects in hundredths, its slider's step: ten steps cover its
+ *  700, so it lands on the exact edge in twelve renders. */
+const BLACK_LEVEL_STEPS = 10;
 /** Highlight priority's share: the brightest half percent. */
 const PRIORITY_QUANTILE = 0.995;
 
@@ -40,6 +44,8 @@ const failed = (reason: string): AutoResult => ({ kind: "failed", reason });
 const NO_PHOTO = "No photo is open.";
 const NO_FRAME = "Couldn't measure the photo: this graphics card has no float render targets.";
 const MOVED_ON = "The photo changed before the measurement finished.";
+const ZOOMED = ", counted on a small frame while the view is zoomed in";
+const NO_FULL_FRAME = ", counted on a small frame: the graphics card couldn't hold the full size";
 
 /** Ends a measurement whose answer would no longer be wanted or possible. */
 class Stop extends Error {}
@@ -48,10 +54,19 @@ const develop = (): DevelopState => api.stores.useDevelopStore.getState();
 
 export const signedEv = (ev: number): string => `${ev >= 0 ? "+" : "−"}${Math.abs(ev).toFixed(2)} EV`;
 
+/** A slider value with its sign, as the Exposure notice writes it. */
+const signed = (v: number): string => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v)}`;
+
+/** A Black level with its sign, in percent of white. */
+const level = (v: number): string => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(2)} %`;
+
+/** A share of the photo, 0–1, as a percentage. */
+const percent = (share: number): string => `${Number((share * 100).toFixed(2))} %`;
+
 interface Session {
   photoId: string;
   params: DevelopParams;
-  bag: Readonly<Record<string, unknown>>;
+  bag: Bag;
   exposure: Exposure;
 }
 
@@ -67,16 +82,79 @@ function checked(session: Session, frame: Frame | null): Frame {
   return frame;
 }
 
-/** The whole photo, small, with `trial` over its exposure values: its scene
- *  with Black level and Midtones at rest, or its output. */
-async function photoFrame(session: Session, trial: Partial<Exposure>, at: "scene" | "output"): Promise<Frame> {
-  const bag = { ...session.bag, ...exposurePatch(trial), ...(at === "scene" ? toneReset() : {}) };
+type Trial = Partial<Exposure> & Partial<Tone>;
+
+const trialBag = (session: Session, trial: Trial, at: "scene" | "output"): Bag => ({
+  ...session.bag,
+  ...exposurePatch(trial),
+  ...tonePatch(trial),
+  ...(at === "scene" ? toneReset() : {}),
+});
+
+/** The whole photo, small, with `trial` over its values: its scene with
+ *  Black level and Midtones at rest, or its output. */
+async function photoFrame(session: Session, trial: Trial, at: "scene" | "output"): Promise<Frame> {
   const frame = await api.develop.renderPhotoFloatFrame(session.photoId, session.params, {
     point: at === "scene" ? "scene" : "pre-output",
     space: at === "scene" ? SCENE : OUTPUT,
-    paramBag: bag,
+    paramBag: trialBag(session, trial, at),
   });
   return checked(session, frame);
+}
+
+/** The view's output at full size with `trial` over the whole edit; null when
+ *  the graphics card can't hold it. */
+async function fullFrame(session: Session, trial: Trial): Promise<Frame | null> {
+  const frame = await api.develop.captureFloatFrame(session.params, {
+    point: "pre-output",
+    space: OUTPUT,
+    maxEdge: Infinity,
+    paramBag: trialBag(session, trial, "output"),
+  });
+  if (develop().photoId !== session.photoId) throw new Stop(MOVED_ON);
+  return frame;
+}
+
+/** Whether `view` has `photo`'s shape, to the rounding of the small frame's
+ *  sides. Zoomed in on part of the photo, the view's frame is the part on
+ *  screen. */
+function sameShape(view: Frame, photo: Frame): boolean {
+  const tolerance = 1 / photo.width + 1 / photo.height;
+  return Math.abs(view.width / view.height / (photo.width / photo.height) - 1) <= tolerance;
+}
+
+interface ClipFrames {
+  output(trial: Trial): Promise<Frame>;
+  /** What a notice adds when the small frame stood in for the full size. */
+  note(): string;
+}
+
+/** The output Whites, Blacks and Black level count clipped pixels on. They
+ *  are a hard clip, so noise in the darkest and brightest pixels counts, and
+ *  a small frame averages it away: an export then clips several times the
+ *  share. So the count is the view's frame at full size, the pixels an export
+ *  at Develop's render resolution carries, unless the preference asks for the
+ *  small frame. The first trial reads both to see whether the view holds the
+ *  whole photo, and the small frame stands in when it doesn't. */
+function clipFrames(session: Session, prefs: Prefs): ClipFrames {
+  let source: "full" | "small" | null = prefs.clipFrame === "small" ? "small" : null;
+  let note = "";
+  return {
+    async output(trial) {
+      if (source === "small") return photoFrame(session, trial, "output");
+      const full = await fullFrame(session, trial);
+      if (source === "full") return checked(session, full);
+      const small = await photoFrame(session, trial, "output");
+      if (full && sameShape(full, small)) {
+        source = "full";
+        return full;
+      }
+      source = "small";
+      note = full ? ZOOMED : NO_FULL_FRAME;
+      return small;
+    },
+    note: () => note,
+  };
 }
 
 /** The view's scene with `trial` over its exposure values, Black level and
@@ -105,8 +183,14 @@ async function run(work: () => Promise<AutoResult> | AutoResult): Promise<AutoRe
   }
 }
 
+/** Writing a rest value over an unset key changes no pixel, but core's history
+ *  counts the new key as a step, so a result the photo already shows is left
+ *  unwritten. */
 function commit(session: Session, values: Record<string, number>, label: string): void {
   if (develop().photoId !== session.photoId) throw new Stop(MOVED_ON);
+  const bag = develop().paramBag;
+  const shown: Record<string, number> = { ...exposurePatch(readExposure(bag)), ...tonePatch(readTone(bag)) };
+  if (Object.entries(values).every(([key, v]) => shown[key] === v)) return;
   develop().setDynParams(values);
   void develop().commitEdit(`Advanced Exposure ${label}`);
 }
@@ -135,7 +219,7 @@ export function autoExposure(prefs: Prefs, spot?: UvRect | Uv): Promise<AutoResu
       const hi = prefs.mode === "highlights" ? start : Math.min(EV_RANGE.max, start + 5);
       // Highlight priority has measured its upper end already.
       const steps = prefs.mode === "highlights" ? BISECT_STEPS - 1 : BISECT_STEPS;
-      return placeExposure(session, await bisect(peak, { lo, hi, limit: prefs.high, steps }), prefs, label);
+      return placeExposure(session, (await bisect(peak, { lo, hi, limit: prefs.high, steps })).value, prefs, label);
     }
     const mode = prefs.mode;
     const target = MIDDLE_GREY * 2 ** prefs.target;
@@ -153,48 +237,75 @@ export function autoExposure(prefs: Prefs, spot?: UvRect | Uv): Promise<AutoResu
 export function autoWhites(prefs: Prefs): Promise<AutoResult> {
   return run(async () => {
     const session = begin();
-    const share = async (whites: number) => read(shareAtOrAbove(await photoFrame(session, { whites }, "output"), prefs.high));
-    const whites = Math.floor(await bisect(share, { lo: -100, hi: 100, limit: prefs.clip, steps: BISECT_STEPS }));
+    const frames = clipFrames(session, prefs);
+    const share = async (whites: number) => read(shareAtOrAbove(await frames.output({ whites }), prefs.high));
+    const { min, max } = EXPOSURE_RANGES.whites;
+    const found = await bisect(share, { lo: min, hi: max, limit: prefs.clip, steps: BISECT_STEPS, whole: true });
+    if (!found.inRange && found.value === min) {
+      return failed(`Whites can't hold the highlights to ${percent(prefs.clip)} at the warning level: at ${signed(min)}, ${percent(found.reading)} of the photo reaches it${frames.note()}.`);
+    }
+    if (!found.inRange) {
+      return failed(`Whites can't bring ${percent(prefs.clip)} of the photo up to the highlight warning level: at ${signed(max)}, ${percent(found.reading)} reaches it${frames.note()}.`);
+    }
+    const whites = found.value;
     commit(session, exposurePatch({ whites }), "auto whites");
-    return { kind: "done", status: `Whites ${whites}` };
+    return { kind: "done", status: `Whites ${signed(whites)}${frames.note()}` };
   });
 }
 
 export function autoBlacks(prefs: Prefs): Promise<AutoResult> {
   return run(async () => {
     const session = begin();
-    const share = async (blacks: number) => read(shareAtOrBelow(await photoFrame(session, { blacks }, "output"), prefs.low));
-    const blacks = Math.ceil(await bisect(share, { lo: -100, hi: 100, limit: prefs.clip, steps: BISECT_STEPS, falling: true }));
+    const frames = clipFrames(session, prefs);
+    const share = async (blacks: number) => read(shareAtOrBelow(await frames.output({ blacks }), prefs.low, prefs.shadowRule));
+    const { min, max } = EXPOSURE_RANGES.blacks;
+    const found = await bisect(share, { lo: min, hi: max, limit: prefs.clip, steps: BISECT_STEPS, falling: true, whole: true });
+    if (!found.inRange && found.value === min) {
+      return failed(`Blacks can't take ${percent(prefs.clip)} of the photo down to the shadow warning level: at ${signed(min)}, ${percent(found.reading)} reaches it${frames.note()}.`);
+    }
+    if (!found.inRange) {
+      return failed(`Blacks can't lift the shadows clear of the warning level: at ${signed(max)}, ${percent(found.reading)} of the photo reaches it${frames.note()}.`);
+    }
+    const blacks = found.value;
     commit(session, exposurePatch({ blacks }), "auto blacks");
-    return { kind: "done", status: `Blacks ${blacks}` };
+    return { kind: "done", status: `Blacks ${signed(blacks)}${frames.note()}` };
   });
 }
 
+/** Counts crushed pixels on the output as Blacks and the clipping view do,
+ *  not by scene luminance: a dark pixel can keep one bright channel, and the
+ *  tone mapping after the tone stage moves the levels. */
 export function autoBlackLevel(prefs: Prefs): Promise<AutoResult> {
   return run(async () => {
     const session = begin();
-    const darkest = read(luminanceQuantile(await photoFrame(session, {}, "scene"), prefs.clip));
-    const black = clampTo(darkest * 100, TONE_RANGES.black);
+    const frames = clipFrames(session, prefs);
+    const share = async (centi: number) => read(shareAtOrBelow(await frames.output({ black: centi / 100 }), prefs.low, prefs.shadowRule));
+    const { min, max } = TONE_RANGES.black;
+    const found = await bisect(share, { lo: min * 100, hi: max * 100, limit: prefs.clip, steps: BLACK_LEVEL_STEPS, whole: true });
+    if (!found.inRange && found.value === min * 100) {
+      return failed(`Black level can't lift the shadows clear of the warning level: at ${level(min)}, ${percent(found.reading)} of the photo reaches it${frames.note()}.`);
+    }
+    if (!found.inRange) {
+      return failed(`Black level can't take ${percent(prefs.clip)} of the photo down to the shadow warning level: at ${level(max)}, ${percent(found.reading)} reaches it${frames.note()}.`);
+    }
+    const black = hundredths(found.value / 100);
     commit(session, tonePatch({ black }), "auto black level");
-    return { kind: "done", status: `Black level ${black.toFixed(2)} %` };
+    return { kind: "done", status: `Black level ${level(black)}${frames.note()}` };
   });
 }
 
-/** The press as 0–1 across the view's frame, which only captureFrame's bitmap
- *  (1:1 with the canvas) measures. */
-async function pressUv(point: CanvasPoint, params: DevelopParams): Promise<Uv> {
-  const bitmap = await api.develop.captureFrame(params, { paramBag: toneReset() });
-  const { width, height } = bitmap;
-  bitmap.close();
-  const uv = { x: point.x / width, y: point.y / height };
-  if (width < 2 || height < 2 || uv.x < 0 || uv.x > 1 || uv.y < 0 || uv.y > 1) throw new Stop("The press was off the image.");
+/** A press across the view's frame, as the pick tool hands it over: null
+ *  while the view holds no frame. */
+function onFrame(uv: FrameUv | null): Uv {
+  if (!uv) throw new Stop("The view has no image to measure yet.");
+  if (uv.x < 0 || uv.x > 1 || uv.y < 0 || uv.y > 1) throw new Stop("The press was off the image.");
   return uv;
 }
 
-export function measureSpot(point: CanvasPoint): Promise<AutoResult> {
+export function measureSpot(press: FrameUv | null): Promise<AutoResult> {
   return run(async () => {
     const session = begin();
-    const uv = await pressUv(point, session.params);
+    const uv = onFrame(press);
     const L = read(spotLuminance(await viewFrame(session, {}), uv));
     if (!(L > 0)) throw new Stop("The spot is black: there is nothing to match.");
     api.settings.set(KEYS.match, L);
@@ -202,11 +313,11 @@ export function measureSpot(point: CanvasPoint): Promise<AutoResult> {
   });
 }
 
-export function matchSpot(point: CanvasPoint, prefs: Prefs): Promise<AutoResult> {
+export function matchSpot(press: FrameUv | null, prefs: Prefs): Promise<AutoResult> {
   return run(async () => {
     if (prefs.match === null) throw new Stop("Measure a spot on a reference photo first.");
     const session = begin();
-    const uv = await pressUv(point, session.params);
+    const uv = onFrame(press);
     const metered = async (ev: number) => read(spotLuminance(await viewFrame(session, { ev }), uv));
     const { ev } = await newtonStops(metered, session.exposure.ev, prefs.match, NEWTON);
     const placed = hundredths(ev);

@@ -17,20 +17,19 @@ import {
   signedEv,
   undoCameraEc,
 } from "./auto";
-import type { Uv, UvRect } from "./metering";
-import { DEFAULT_EXPOSURE, DEFAULT_TONE, EXPOSURE_RANGES, TONE_RANGES } from "./model";
+import { DEFAULT_EXPOSURE, DEFAULT_TONE, EXPOSURE_RANGES, TONE_RANGES, snapTo } from "./model";
 import {
-  exposurePatch,
+  exposureKey,
   readExposure,
   readTone,
   thresholdView,
-  tonePatch,
+  toneKey,
   type ExposureKey,
   type ThresholdMode,
   type ToneKey,
 } from "./params";
 import { React, api } from "./rt";
-import type { CanvasPoint, OverlayRect2, ParamScope, SliderProps } from "./safelight";
+import type { CanvasPoint, FrameUv, NoticeOptions, ParamScope, SliderProps } from "./safelight";
 import {
   INTENSITIES,
   INTENSITY_LABEL,
@@ -76,6 +75,18 @@ const PREVIEW: Readonly<Partial<Record<ExposureKey | ToneKey, ThresholdMode>>> =
 
 type Report = (result: AutoResult) => void;
 
+const noticeOf = (r: AutoResult): NoticeOptions =>
+  r.kind === "done" ? { message: r.status, tone: "success" } : { message: r.reason, tone: "warning" };
+
+/** A result as a notice: a success goes by itself, a failure stays until dismissed. */
+const report: Report = (r) => void api.ui.notify(noticeOf(r));
+
+/** Runs `work` under a notice that shows it under way, then its result. */
+function measuring(work: () => Promise<AutoResult>): void {
+  const notice = api.ui.notify({ message: "Measuring…", progress: 0 });
+  void work().then((r) => notice.update({ ...noticeOf(r), progress: null }));
+}
+
 /** The threshold view while a drag holds Alt or Ctrl, dropped when the panel
  *  closes mid-drag. */
 function useThresholdPreview(prefs: Prefs) {
@@ -94,9 +105,35 @@ function useThresholdPreview(prefs: Prefs) {
     });
 }
 
+/** Each row's writes, one gesture at a time. A row the scope held no value
+ *  for when the gesture began is left without one when the gesture ends on
+ *  its default, so a reset there changes nothing and core adds no undo step. */
+function useRowWrites(scope: ParamScope) {
+  const unsetAtStart = React.useRef(new Map<string, boolean>());
+  return {
+    change(key: string, value: number, fallback: number) {
+      // Core keeps a key written as undefined, so presence alone doesn't say unset.
+      const unset = unsetAtStart.current.get(key) ?? scope.getParams()[key] === undefined;
+      unsetAtStart.current.set(key, unset);
+      scope.setParams({ [key]: unset && value === fallback ? undefined : value });
+    },
+    commit(key: string, label: string) {
+      unsetAtStart.current.delete(key);
+      scope.commit(label);
+    },
+  };
+}
+
 export function AdvancedExposurePanel() {
+  const { Stack } = api.ui;
   const scope = api.develop.useParamScope();
-  return <div style={{ padding: 8 }}>{scope.maskId === null ? <PhotoPanel scope={scope} /> : <ToneRows scope={scope} />}</div>;
+  // A mask's copy sits in the mask card, which insets its body already. The
+  // Auto button carries its own margin above the rows, as in Basic.
+  return (
+    <Stack gap={0} style={scope.maskId === null ? { padding: 12 } : undefined}>
+      {scope.maskId === null ? <PhotoPanel scope={scope} /> : <ToneRows scope={scope} />}
+    </Stack>
+  );
 }
 
 interface ToneRowsProps {
@@ -107,56 +144,50 @@ interface ToneRowsProps {
 
 function ToneRows({ scope, preview, onAutoBlack }: ToneRowsProps) {
   const { Slider } = api.components;
+  const { Stack } = api.ui;
   const tone = readTone(scope.getParams());
+  const writes = useRowWrites(scope);
   return (
-    <>
+    <Stack gap={2}>
       {TONE_ROWS.map(({ key, label }) => (
         <Slider
           key={key}
           label={label}
-          value={tone[key]}
+          value={snapTo(tone[key], TONE_RANGES[key])}
           min={TONE_RANGES[key].min}
           max={TONE_RANGES[key].max}
           step={TONE_RANGES[key].step}
           defaultValue={DEFAULT_TONE[key]}
-          onChange={(v) => scope.setParams(tonePatch({ [key]: v }))}
-          onCommit={() => scope.commit(`Advanced Exposure ${label.toLowerCase()}`)}
+          onChange={(v) => writes.change(toneKey(key), v, DEFAULT_TONE[key])}
+          onCommit={() => writes.commit(toneKey(key), `Advanced Exposure ${label.toLowerCase()}`)}
           onModifierPreview={preview?.(PREVIEW[key])}
           onAuto={key === "black" ? onAutoBlack : undefined}
         />
       ))}
-    </>
+    </Stack>
   );
 }
 
 function PhotoPanel({ scope }: { scope: ParamScope }) {
   const { AutoButton, Slider } = api.components;
-  const { Section, tokens } = api.ui;
+  const { Section, Stack } = api.ui;
   const prefs = usePrefs();
   const hasPhoto = api.stores.useDevelopStore((s) => s.photoId !== null);
   const exposure = readExposure(scope.getParams());
-  const [status, setStatus] = React.useState("");
   const preview = useThresholdPreview(prefs);
-  const held = api.develop.useCanvasToolHeld();
+  const writes = useRowWrites(scope);
 
-  // Another tool or a picker took the canvas: Spot weighted stands down.
-  React.useEffect(() => {
-    if (!held) cancelSpot();
-  }, [held]);
-
-  const report = React.useCallback<Report>((r) => setStatus(r.kind === "done" ? r.status : r.reason), []);
-  const measuring = React.useCallback(
-    (work: () => Promise<AutoResult>) => {
-      setStatus("Measuring…");
-      void work().then(report);
-    },
-    [report],
-  );
   const runAuto = () => {
     const now = readPrefs();
     if (now.mode === "spot") {
-      armSpot((spot) => measuring(() => autoExposure(readPrefs(), spot)), () => setStatus(""));
-      setStatus("Drag a rectangle on the image, or click a spot. Esc cancels.");
+      const hint = api.ui.notify("Drag a rectangle on the image, or click a spot. Esc cancels.");
+      api.develop.setAreaPick({
+        onPick: (spot) => {
+          hint.close();
+          measuring(() => autoExposure(readPrefs(), spot));
+        },
+        onCancel: () => hint.close(),
+      });
       return;
     }
     measuring(() => autoExposure(now));
@@ -173,13 +204,13 @@ function PhotoPanel({ scope }: { scope: ParamScope }) {
       key={key}
       icon={icon}
       label={label}
-      value={exposure[key]}
+      value={snapTo(exposure[key], EXPOSURE_RANGES[key])}
       min={EXPOSURE_RANGES[key].min}
       max={EXPOSURE_RANGES[key].max}
       step={EXPOSURE_RANGES[key].step}
       defaultValue={DEFAULT_EXPOSURE[key]}
-      onChange={(v) => scope.setParams(exposurePatch({ [key]: v }))}
-      onCommit={() => scope.commit(`Advanced Exposure ${commit}`)}
+      onChange={(v) => writes.change(exposureKey(key), v, DEFAULT_EXPOSURE[key])}
+      onCommit={() => writes.commit(exposureKey(key), `Advanced Exposure ${commit}`)}
       onModifierPreview={preview(PREVIEW[key])}
       onAuto={AUTO[key]}
     />
@@ -188,14 +219,17 @@ function PhotoPanel({ scope }: { scope: ParamScope }) {
   return (
     <>
       <AutoButton title={`Auto exposure (${MODE_LABEL[prefs.mode]})`} disabled={!hasPhoto} onClick={runAuto} />
-      {EXPOSURE_ROWS.map(({ key, label }) => row(key, label, label.toLowerCase(), `core.${key === "ev" ? "exposure" : key}`))}
-      <Section title="Highlight compression">{COMPRESSION_ROWS.map(({ key, label, commit }) => row(key, label, commit))}</Section>
-      <ToneRows scope={scope} preview={preview} onAutoBlack={() => measuring(() => autoBlackLevel(readPrefs()))} />
-      <Metering prefs={prefs} />
-      <Series report={report} measuring={measuring} />
-      <div role="status" aria-live="polite" style={{ color: tokens.textMuted, fontSize: 11, minHeight: 14, marginTop: 4 }}>
-        {status}
-      </div>
+      <Stack gap={4}>
+        <Stack gap={2}>{EXPOSURE_ROWS.map(({ key, label }) => row(key, label, label.toLowerCase(), `core.${key === "ev" ? "exposure" : key}`))}</Stack>
+        <Section title="Highlight compression">
+          <Stack gap={2}>{COMPRESSION_ROWS.map(({ key, label, commit }) => row(key, label, commit))}</Stack>
+        </Section>
+        <Section title="Black level and midtones">
+          <ToneRows scope={scope} preview={preview} onAutoBlack={() => measuring(() => autoBlackLevel(readPrefs()))} />
+        </Section>
+        <Metering prefs={prefs} />
+        <Series report={report} measuring={measuring} />
+      </Stack>
     </>
   );
 }
@@ -204,6 +238,9 @@ function Metering({ prefs }: { prefs: Prefs }) {
   const { Slider } = api.components;
   const { Section, Select, SegmentedControl, Stack } = api.ui;
   const [draftTarget, setDraftTarget] = React.useState<number | null>(null);
+  // Core's reset sends onChange and onCommit together, before a re-render, so
+  // the commit reads the draft from a ref rather than this render's state.
+  const draft = React.useRef<number | null>(null);
   return (
     <Section title="Metering">
       <Stack gap={6}>
@@ -221,14 +258,18 @@ function Metering({ prefs }: { prefs: Prefs }) {
         />
         <Slider
           label="Target"
-          value={draftTarget ?? prefs.target}
+          value={snapTo(draftTarget ?? prefs.target, TARGET_RANGE)}
           min={TARGET_RANGE.min}
           max={TARGET_RANGE.max}
           step={TARGET_RANGE.step}
           defaultValue={0}
-          onChange={setDraftTarget}
+          onChange={(v) => {
+            draft.current = snapTo(v, TARGET_RANGE);
+            setDraftTarget(draft.current);
+          }}
           onCommit={() => {
-            if (draftTarget !== null) api.settings.set(KEYS.target, draftTarget);
+            if (draft.current !== null) api.settings.set(KEYS.target, draft.current);
+            draft.current = null;
             setDraftTarget(null);
           }}
         />
@@ -259,9 +300,9 @@ function Series({ report, measuring }: SeriesProps) {
 
   React.useEffect(() => {
     if (!picking) return;
-    const onPress = (point: CanvasPoint) => {
+    const onPress = (_point: CanvasPoint, uv: FrameUv | null = null) => {
       setPicking(null);
-      measuring(() => (picking === "measure" ? measureSpot(point) : matchSpot(point, readPrefs())));
+      measuring(() => (picking === "measure" ? measureSpot(uv) : matchSpot(uv, readPrefs())));
     };
     api.develop.setPickDrag({ onPress });
     return () => api.develop.setPickDrag(null);
@@ -286,80 +327,11 @@ function Series({ report, measuring }: SeriesProps) {
         <Button size="sm" disabled={ec === null} onClick={() => report(undoCameraEc())} title="Set Exposure to cancel the compensation the camera was set to">
           {ec === null ? "Undo camera EC" : `Undo camera EC (${signedEv(ec)})`}
         </Button>
-        {pickButton("measure", "Measure", "Click a spot on the reference photo to keep its brightness")}
-        {pickButton("match", "Match", "Click the same subject on this photo to give it the measured brightness")}
+        <Row gap={6}>
+          {pickButton("measure", "Measure", "Click a spot on the reference photo to keep its brightness")}
+          {pickButton("match", "Match", "Click the same subject on this photo to give it the measured brightness")}
+        </Row>
       </Row>
     </Section>
-  );
-}
-
-let pendingSpot: { pick: (spot: UvRect | Uv) => void; cancel: () => void } | null = null;
-
-/** Hand the canvas to the Spot weighted rectangle; `pick` gets what was drawn. */
-function armSpot(pick: (spot: UvRect | Uv) => void, cancel: () => void): void {
-  pendingSpot = { pick, cancel };
-  api.develop.setCanvasTool({
-    overlay: SpotOverlay,
-    zoomable: true,
-    onEscape: cancelSpot,
-  });
-}
-
-function cancelSpot(): void {
-  pendingSpot?.cancel();
-  pendingSpot = null;
-}
-
-/** A drag shorter than this, in screen pixels, is a click on a spot. */
-const CLICK_PX = 4;
-
-/** The Spot weighted rectangle over the image. `rect` is the box the frame
- *  shows; the pointer is placed in its layout px, which Interface scale
- *  leaves as it is. */
-export function SpotOverlay({ rect }: { rect: OverlayRect2 }) {
-  const { tokens } = api.ui;
-  const [drag, setDrag] = React.useState<{ from: Uv; to: Uv; startX: number; startY: number } | null>(null);
-
-  const uvAt = (e: React.PointerEvent<HTMLDivElement>): Uv => {
-    const p = api.develop.framePoint(e.currentTarget, e.clientX, e.clientY);
-    return { x: (p.x - rect.x) / rect.w, y: (p.y - rect.y) / rect.h };
-  };
-
-  const finish = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!drag) return;
-    const to = uvAt(e);
-    const moved = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) >= CLICK_PX;
-    const spot: UvRect | Uv = moved ? { x0: drag.from.x, y0: drag.from.y, x1: to.x, y1: to.y } : drag.from;
-    setDrag(null);
-    const pending = pendingSpot;
-    pendingSpot = null;
-    api.develop.setCanvasTool(null);
-    pending?.pick(spot);
-  };
-
-  const box =
-    drag &&
-    ({
-      left: rect.x + Math.min(drag.from.x, drag.to.x) * rect.w,
-      top: rect.y + Math.min(drag.from.y, drag.to.y) * rect.h,
-      width: Math.abs(drag.to.x - drag.from.x) * rect.w,
-      height: Math.abs(drag.to.y - drag.from.y) * rect.h,
-    } as const);
-
-  return (
-    <div
-      data-testid="spot-surface"
-      style={{ position: "absolute", inset: 0, cursor: api.cursors.resolve("pick"), pointerEvents: "auto" }}
-      onPointerDown={(e) => {
-        if (e.button !== 0) return;
-        e.currentTarget.setPointerCapture?.(e.pointerId);
-        const at = uvAt(e);
-        setDrag({ from: at, to: at, startX: e.clientX, startY: e.clientY });
-      }}
-      onPointerMove={(e) => drag && setDrag({ ...drag, to: uvAt(e) })}
-      onPointerUp={finish}
-    >
-      {box && <div style={{ position: "absolute", ...box, border: `1px solid ${tokens.accent}`, pointerEvents: "none" }} />}
-    </div>
   );
 }

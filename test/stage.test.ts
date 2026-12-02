@@ -40,6 +40,12 @@ describe("exposureStage", () => {
   });
 });
 
+describe("exposureStage's maths", () => {
+  it("crushes with Blacks below zero by up to six stops and lifts by up to two, as toneStops does", () => {
+    expect(exposure.helpers).toContain("e += (kb < 0.0 ? 6.0 : 2.0) * kb * (1.0 - smoothstep(-5.5, -1.5, e));");
+  });
+});
+
 describe("toneStage", () => {
   it("runs in scene-linear after the shoulder and ahead of the default priority", () => {
     expect([tone.id, tone.phase, tone.priority, tone.space]).toEqual([TONE_STAGE_ID, "scene-linear", 10, undefined]);
@@ -87,9 +93,10 @@ describe("thresholdStage", () => {
     ]);
   });
 
-  it("lights clipped channels on black, or crushed ones on white", () => {
+  it("lights clipped channels on black; shows crushed pixels black on white, or crushed channels on white", () => {
     expect(threshold.glsl).toContain("if (mode == 1) c = step(vec3(high), c);");
-    expect(threshold.glsl).toContain("else if (mode == 2) c = vec3(1.0) - step(c, vec3(low));");
+    expect(threshold.glsl).toContain("else if (mode == 2) c = vec3(1.0 - step(max(max(c.r, c.g), c.b), low));");
+    expect(threshold.glsl).toContain("else if (mode == 3) c = vec3(1.0) - step(c, vec3(low));");
   });
 });
 

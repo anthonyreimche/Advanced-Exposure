@@ -17,8 +17,8 @@ float aeToneStops(float e0, float kc, float ks, float kh, float kw, float kb) {
   float e = e0 * (1.0 + 0.5 * kc);
   e += 1.5 * ks * (1.0 - smoothstep(-4.5, 0.0, e));
   e += 1.5 * kh * smoothstep(-1.0, 2.5, e);
-  e += kw * smoothstep(1.5, 3.5, e);
-  e += kb * (1.0 - smoothstep(-8.0, -3.5, e));
+  e += 2.0 * kw * smoothstep(0.5, 4.0, e);
+  e += (kb < 0.0 ? 6.0 : 2.0) * kb * (1.0 - smoothstep(-5.5, -1.5, e));
   return e;
 }
 `;
@@ -107,9 +107,13 @@ export function toneStage(): ProcessingStageContribution {
   };
 }
 
+// Mode 2 and 3 count a crushed pixel as metering.ts shareAtOrBelow does for
+// the "all" and "any" rules, so the view shows what Auto Blacks and Auto
+// Black level measure.
 const THRESHOLD_GLSL = `
 if (mode == 1) c = step(vec3(high), c);
-else if (mode == 2) c = vec3(1.0) - step(c, vec3(low));`;
+else if (mode == 2) c = vec3(1.0 - step(max(max(c.r, c.g), c.b), low));
+else if (mode == 3) c = vec3(1.0) - step(c, vec3(low));`;
 
 export function thresholdStage(): ProcessingStageContribution {
   return {

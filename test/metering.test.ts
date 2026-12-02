@@ -3,7 +3,6 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  luminanceQuantile,
   meteredValue,
   peakQuantile,
   shareAtOrAbove,
@@ -88,10 +87,8 @@ describe("meteredValue", () => {
 describe("quantiles and shares", () => {
   const ramp = frame(1000, 1, (x) => [((x + 1) / 1000) * 0.5, (x + 1) / 1000, 0]);
 
-  it("takes a quantile of each pixel's brightest channel, and of luminance", () => {
+  it("takes a quantile of each pixel's brightest channel", () => {
     expect(peakQuantile(ramp, 0.995)).toBeCloseTo(0.995, 6);
-    const lum = (x: number) => luminance([((x + 1) / 1000) * 0.5, (x + 1) / 1000, 0]);
-    expect(luminanceQuantile(ramp, 0.001)).toBeCloseTo(lum(1), 6);
   });
 
   it("counts pixels with a channel at or above a level, and with every channel at or below one", () => {
@@ -101,9 +98,15 @@ describe("quantiles and shares", () => {
     expect(shareAtOrBelow(f, 0.02)).toBe(2 / 8);
   });
 
+  it("counts crushed pixels by either rule: every channel at or below the level, or any channel", () => {
+    const pixels: Rgb[] = [[0, 0, 0], [0.01, 0.5, 0.5], [0.5, 0.5, 0.02], [0.5, 0.5, 0.5]];
+    const f = frame(4, 1, (x) => pixels[x]);
+    expect(shareAtOrBelow(f, 0.02, "all")).toBe(1 / 4);
+    expect(shareAtOrBelow(f, 0.02, "any")).toBe(3 / 4);
+  });
+
   it("is null on a blank frame", () => {
     expect(peakQuantile(BLANK, 0.5)).toBeNull();
-    expect(luminanceQuantile(BLANK, 0.5)).toBeNull();
     expect(shareAtOrAbove(BLANK, 1)).toBeNull();
     expect(shareAtOrBelow(BLANK, 0)).toBeNull();
   });
