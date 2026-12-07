@@ -7,14 +7,21 @@
 // (which also edits a mask's Black level and Midtones) and Preferences ▸
 // Advanced Exposure.
 
-import { EXT_ID, TONE_KEYS, resetPatch, toneKey } from "./params";
+import { EXPOSURE_KEYS, EXT_ID, TONE_KEYS, exposureKey, resetPatch, toneKey } from "./params";
 import { AdvancedExposurePanel } from "./Panel";
 import { initRuntime } from "./rt";
 import type { SafelightAPI } from "./safelight";
 import { SETTINGS } from "./settings";
-import { exposureStage, thresholdStage, toneStage } from "./stage";
+import { EXPOSURE_LABELS, TONE_LABELS, exposureStage, thresholdStage, toneStage } from "./stage";
 
 export const PANEL_ID = `${EXT_ID}.panel`;
+
+/** The values a reset puts back, by the names their sliders carry. */
+const resetDetail = (patch: Readonly<Record<string, number>>): string =>
+  [
+    ...EXPOSURE_KEYS.filter((k) => exposureKey(k) in patch).map((k) => EXPOSURE_LABELS[k]),
+    ...TONE_KEYS.filter((k) => toneKey(k) in patch).map((k) => TONE_LABELS[k]),
+  ].join(" · ");
 
 export function activate(host: SafelightAPI): void {
   initRuntime(host);
@@ -32,7 +39,7 @@ export function activate(host: SafelightAPI): void {
       const patch = resetPatch(dev.paramBag);
       if (Object.keys(patch).length === 0) return;
       dev.setDynParams(patch);
-      void dev.commitEdit("Advanced Exposure reset");
+      void dev.commitEdit("Advanced Exposure reset", { detail: resetDetail(patch) });
     },
     mask: { component: AdvancedExposurePanel, owns: TONE_KEYS.map(toneKey) },
   });

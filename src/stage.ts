@@ -9,7 +9,7 @@
 // one's name.
 
 import { DEFAULT_EXPOSURE, EXPOSURE_RANGES, TONE_RANGES } from "./model";
-import { EXPOSURE_KEYS, EXPOSURE_STAGE_ID, THRESHOLD_STAGE_ID, TONE_STAGE_ID, type ExposureKey } from "./params";
+import { EXPOSURE_KEYS, EXPOSURE_STAGE_ID, THRESHOLD_STAGE_ID, TONE_STAGE_ID, type ExposureKey, type ToneKey } from "./params";
 import type { ProcessingStageContribution } from "./safelight";
 
 const EXPOSURE_HELPERS = `
@@ -46,7 +46,7 @@ if (ev != 0.0 || contrast != 0.0 || highlights != 0.0 || shadows != 0.0 || white
   }
 }`;
 
-const EXPOSURE_LABELS: Readonly<Record<ExposureKey, string>> = {
+export const EXPOSURE_LABELS: Readonly<Record<ExposureKey, string>> = {
   ev: "Exposure",
   contrast: "Contrast",
   highlights: "Highlights",
@@ -78,6 +78,8 @@ export function exposureStage(): ProcessingStageContribution {
   };
 }
 
+export const TONE_LABELS: Readonly<Record<ToneKey, string>> = { black: "Black level", midtones: "Midtones" };
+
 const TONE_GLSL = `
 if (black != 0.0 || midtones != 0.0) {
   float aeFloor = clamp(black, -2.0, 5.0) / 100.0;
@@ -98,8 +100,8 @@ export function toneStage(): ProcessingStageContribution {
     priority: 10,
     glsl: TONE_GLSL.trimStart(),
     uniforms: [
-      { key: "black", glslType: "float", default: 0, range: TONE_RANGES.black, label: "Black level" },
-      { key: "midtones", glslType: "float", default: 0, range: TONE_RANGES.midtones, label: "Midtones" },
+      { key: "black", glslType: "float", default: 0, range: TONE_RANGES.black, label: TONE_LABELS.black },
+      { key: "midtones", glslType: "float", default: 0, range: TONE_RANGES.midtones, label: TONE_LABELS.midtones },
     ],
     dormantWhen: { black: 0, midtones: 0 },
     mask: { maskable: true },

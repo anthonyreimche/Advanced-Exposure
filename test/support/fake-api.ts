@@ -80,6 +80,8 @@ export interface Rig {
   /** Basic's tone values as the photo holds them. */
   params(): ParamValues;
   commits: string[];
+  /** The detail each recorded commit gave, in step with `commits`. */
+  details: (string | undefined)[];
   notices: Notice[];
   sliders(root: ParentNode): SliderProps[];
   settings: Map<string, unknown>;
@@ -139,6 +141,7 @@ export function fakeApi(options: RigOptions = {}): Rig {
   const stages: ProcessingStageContribution[] = [];
   const settingsSections: SettingsContribution[] = [];
   const commits: string[] = [];
+  const details: (string | undefined)[] = [];
   const notices: Notice[] = [];
   const renders: RenderCall[] = [];
   const settings = new Map<string, unknown>();
@@ -182,7 +185,10 @@ export function fakeApi(options: RigOptions = {}): Rig {
     },
     // As core: an undefined value is written, not deleted, so the key stays.
     setDynParams: (patch) => set((s) => ({ paramBag: { ...s.paramBag, ...patch } })),
-    commitEdit: async (label) => void commits.push(label),
+    commitEdit: async (label, options) => {
+      commits.push(label);
+      details.push(options?.detail);
+    },
   }));
 
   const photo = fake<CatalogPhoto>(
@@ -217,10 +223,11 @@ export function fakeApi(options: RigOptions = {}): Rig {
       },
       // As core: an unchanged bag (a key stored at its default counts as a
       // change from none) costs no step.
-      commit: (label) => {
+      commit: (label, options) => {
         if (sameBag(scopeBag(), committedBag)) return;
         committedBag = scopeBag();
         commits.push(label);
+        details.push(options?.detail);
       },
     };
   }
@@ -346,6 +353,7 @@ export function fakeApi(options: RigOptions = {}): Rig {
       return { exposure: p.exposure, contrast: p.contrast, highlights: p.highlights, shadows: p.shadows, whites: p.whites, blacks: p.blacks };
     },
     commits,
+    details,
     notices,
     sliders: (root) =>
       [...root.querySelectorAll("[data-slider]")].map((el) => {
