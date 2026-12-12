@@ -84,6 +84,10 @@ tab for a Black level and Midtones inside the mask. It needs the current
 processing: on a photo edited in an earlier Safelight, use Update processing
 first.
 
+## Languages
+
+From 1.1.0, on Safelight 3.2.11 or newer, the panel, its notices and Preferences ▸ Advanced Exposure follow Safelight's language: English, French, German, Simplified Chinese and Traditional Chinese. The translations are in `locales/`, keyed by the English text. Undo's step names stay in English, because they are saved with the edit.
+
 ## Development
 
 ```bash

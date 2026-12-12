@@ -68,6 +68,9 @@ export interface RigOptions {
   photoId?: string | null;
   /** The open photo's Exif exposure compensation. */
   cameraEc?: number;
+  /** The interface language, and the locale table api.i18n reads for it. */
+  language?: string;
+  messages?: Record<string, string>;
 }
 
 export interface Rig {
@@ -99,7 +102,13 @@ export interface Rig {
   viewValues(): Record<string, unknown> | null;
   develop: FakeDevelopStore;
   settle(): void;
+  /** Every key the extension asked api.i18n for, in any language. */
+  asked: Set<string>;
 }
+
+/** Fills `{name}` placeholders the way core does; plural forms aren't needed here. */
+const fill = (text: string, values?: Readonly<Record<string, string | number>>): string =>
+  text.replace(/\{(\w+)\}/g, (token, name: string) => (values?.[name] === undefined ? token : String(values[name])));
 
 /** A fake of `T` from the members a test needs: reading any other member
  *  throws, naming it. `T` is assignable to `Partial<T>`, so the assertion
@@ -155,6 +164,12 @@ export function fakeApi(options: RigOptions = {}): Rig {
   let viewValues: Record<string, unknown> | null = null;
   const maskId = options.maskId ?? null;
   const mask = create<{ bag: Record<string, unknown> }>()(() => ({ bag: {} }));
+  const language = options.language ?? "en";
+  const asked = new Set<string>();
+  const t = (key: string, values?: Readonly<Record<string, string | number>>): string => {
+    asked.add(key);
+    return fill(options.messages?.[key] ?? key, values);
+  };
 
   const paramsOf = (values: ParamValues): DevelopParams =>
     fake<DevelopParams>(
@@ -316,6 +331,10 @@ export function fakeApi(options: RigOptions = {}): Rig {
         for (const u of c.uniforms) defaults.set(`${c.id}.${u.key}`, u.default);
       },
       registerSettings: (c) => void settingsSections.push(c),
+      i18n: fake<SafelightAPI["i18n"]>(
+        { t, useT: () => t, language: () => language, useLanguage: () => language, onChange: () => () => {} },
+        "api.i18n",
+      ),
       components: fake<SafelightAPI["components"]>({ Slider, AutoButton }, "api.components"),
       ui,
       develop: developApi,
@@ -380,6 +399,7 @@ export function fakeApi(options: RigOptions = {}): Rig {
     viewValues: () => viewValues,
     develop,
     settle: () => develop.setState({ histogram: fake<HistogramData>({}, `histogram#${++histogramSerial}`) }),
+    asked,
   };
 }
 

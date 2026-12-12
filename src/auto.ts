@@ -40,12 +40,52 @@ const BLACK_LEVEL_STEPS = 10;
 /** Highlight priority's share: the brightest half percent. */
 const PRIORITY_QUANTILE = 0.995;
 
-const failed = (reason: string): AutoResult => ({ kind: "failed", reason });
-const NO_PHOTO = "No photo is open.";
-const NO_FRAME = "Couldn't measure the photo: this graphics card has no float render targets.";
-const MOVED_ON = "The photo changed before the measurement finished.";
+/** Where Whites, Blacks and Black level counted clipped pixels: the full
+ *  size, or the small frame standing in for it. */
+type FrameNote = "full" | "zoomed" | "small";
+
 const ZOOMED = ", counted on a small frame while the view is zoomed in";
 const NO_FULL_FRAME = ", counted on a small frame: the graphics card couldn't hold the full size";
+
+/** A notice in its three wordings, by where its count was made. Each is a
+ *  whole message, so a translation places the note within its sentence. */
+const noted = (head: string, end = ""): Readonly<Record<FrameNote, string>> => ({
+  full: head + end,
+  zoomed: head + ZOOMED + end,
+  small: head + NO_FULL_FRAME + end,
+});
+
+/** Every notice Auto, Measure and Match post, keyed by the English text and
+ *  translated as it is posted. */
+export const MESSAGES = {
+  noPhoto: "No photo is open.",
+  noFrame: "Couldn't measure the photo: this graphics card has no float render targets.",
+  movedOn: "The photo changed before the measurement finished.",
+  broke: "The measurement failed; see the console.",
+  noHighlights: "No highlights reach the warning level.",
+  noSpot: "Drag a rectangle on the image, or click a spot, to meter.",
+  noImage: "The view has no image to measure yet.",
+  offImage: "The press was off the image.",
+  blackSpot: "The spot is black: there is nothing to match.",
+  measureFirst: "Measure a spot on a reference photo first.",
+  noCameraEc: "The camera recorded no exposure compensation.",
+  exposure: "Exposure {ev}",
+  measured: "Measured {ev} from middle grey",
+  whites: noted("Whites {value}"),
+  whitesAtMin: noted("Whites can't hold the highlights to {share} at the warning level: at {value}, {reading} of the photo reaches it", "."),
+  whitesAtMax: noted("Whites can't bring {share} of the photo up to the highlight warning level: at {value}, {reading} reaches it", "."),
+  blacks: noted("Blacks {value}"),
+  blacksAtMin: noted("Blacks can't take {share} of the photo down to the shadow warning level: at {value}, {reading} reaches it", "."),
+  blacksAtMax: noted("Blacks can't lift the shadows clear of the warning level: at {value}, {reading} of the photo reaches it", "."),
+  blackLevel: noted("Black level {value}"),
+  blackLevelAtMin: noted("Black level can't lift the shadows clear of the warning level: at {value}, {reading} of the photo reaches it", "."),
+  blackLevelAtMax: noted("Black level can't take {share} of the photo down to the shadow warning level: at {value}, {reading} reaches it", "."),
+} as const;
+
+type Values = Readonly<Record<string, string | number>>;
+
+const failed = (reason: string, values?: Values): AutoResult => ({ kind: "failed", reason: api.i18n.t(reason, values) });
+const done = (status: string, values?: Values): AutoResult => ({ kind: "done", status: api.i18n.t(status, values) });
 
 /** Ends a measurement whose answer would no longer be wanted or possible. */
 class Stop extends Error {}
@@ -72,13 +112,13 @@ interface Session {
 
 function begin(): Session {
   const s = develop();
-  if (!s.photoId) throw new Stop(NO_PHOTO);
+  if (!s.photoId) throw new Stop(MESSAGES.noPhoto);
   return { photoId: s.photoId, params: s.previewParams ?? s.params, bag: s.paramBag, exposure: readExposure(s.paramBag) };
 }
 
 function checked(session: Session, frame: Frame | null): Frame {
-  if (develop().photoId !== session.photoId) throw new Stop(MOVED_ON);
-  if (!frame) throw new Stop(NO_FRAME);
+  if (develop().photoId !== session.photoId) throw new Stop(MESSAGES.movedOn);
+  if (!frame) throw new Stop(MESSAGES.noFrame);
   return frame;
 }
 
@@ -111,7 +151,7 @@ async function fullFrame(session: Session, trial: Trial): Promise<Frame | null> 
     maxEdge: Infinity,
     paramBag: trialBag(session, trial, "output"),
   });
-  if (develop().photoId !== session.photoId) throw new Stop(MOVED_ON);
+  if (develop().photoId !== session.photoId) throw new Stop(MESSAGES.movedOn);
   return frame;
 }
 
@@ -125,8 +165,8 @@ function sameShape(view: Frame, photo: Frame): boolean {
 
 interface ClipFrames {
   output(trial: Trial): Promise<Frame>;
-  /** What a notice adds when the small frame stood in for the full size. */
-  note(): string;
+  /** Where the count was made, for the notice to say. */
+  note(): FrameNote;
 }
 
 /** The output Whites, Blacks and Black level count clipped pixels on. They
@@ -138,7 +178,7 @@ interface ClipFrames {
  *  whole photo, and the small frame stands in when it doesn't. */
 function clipFrames(session: Session, prefs: Prefs): ClipFrames {
   let source: "full" | "small" | null = prefs.clipFrame === "small" ? "small" : null;
-  let note = "";
+  let note: FrameNote = "full";
   return {
     async output(trial) {
       if (source === "small") return photoFrame(session, trial, "output");
@@ -150,7 +190,7 @@ function clipFrames(session: Session, prefs: Prefs): ClipFrames {
         return full;
       }
       source = "small";
-      note = full ? ZOOMED : NO_FULL_FRAME;
+      note = full ? "zoomed" : "small";
       return small;
     },
     note: () => note,
@@ -169,7 +209,7 @@ async function viewFrame(session: Session, trial: Partial<Exposure>): Promise<Fr
 }
 
 const read = (value: number | null): number => {
-  if (value === null) throw new Stop(NO_FRAME);
+  if (value === null) throw new Stop(MESSAGES.noFrame);
   return value;
 };
 
@@ -179,7 +219,7 @@ async function run(work: () => Promise<AutoResult> | AutoResult): Promise<AutoRe
   } catch (err) {
     if (err instanceof Stop) return failed(err.message);
     console.warn("[advanced-exposure] measurement failed:", err);
-    return failed("The measurement failed; see the console.");
+    return failed(MESSAGES.broke);
   }
 }
 
@@ -187,7 +227,7 @@ async function run(work: () => Promise<AutoResult> | AutoResult): Promise<AutoRe
  *  counts the new key as a step, so a result the photo already shows is left
  *  unwritten. */
 function commit(session: Session, values: Record<string, number>, label: string): void {
-  if (develop().photoId !== session.photoId) throw new Stop(MOVED_ON);
+  if (develop().photoId !== session.photoId) throw new Stop(MESSAGES.movedOn);
   const bag = develop().paramBag;
   const shown: Record<string, number> = { ...exposurePatch(readExposure(bag)), ...tonePatch(readTone(bag)) };
   if (Object.entries(values).every(([key, v]) => shown[key] === v)) return;
@@ -201,7 +241,7 @@ function placeExposure(session: Session, solved: number, prefs: Prefs, label: st
   const start = session.exposure.ev;
   const ev = clampTo(hundredths(start + (prefs.intensity / 100) * (solved - start)), EV_RANGE);
   commit(session, exposurePatch({ ev }), label);
-  return { kind: "done", status: `Exposure ${signedEv(ev)}` };
+  return done(MESSAGES.exposure, { ev: signedEv(ev) });
 }
 
 /** Auto Exposure by `prefs.mode`; Spot weighted meters `spot` (a rectangle
@@ -214,7 +254,7 @@ export function autoExposure(prefs: Prefs, spot?: UvRect | Uv): Promise<AutoResu
     if (prefs.mode === "highlights" || prefs.mode === "ettr") {
       const q = prefs.mode === "highlights" ? PRIORITY_QUANTILE : prefs.ettr;
       const peak = async (ev: number) => read(peakQuantile(await photoFrame(session, { ev }, "output"), q));
-      if (prefs.mode === "highlights" && (await peak(start)) <= prefs.high) return failed("No highlights reach the warning level.");
+      if (prefs.mode === "highlights" && (await peak(start)) <= prefs.high) return failed(MESSAGES.noHighlights);
       const lo = Math.max(EV_RANGE.min, start - 5);
       const hi = prefs.mode === "highlights" ? start : Math.min(EV_RANGE.max, start + 5);
       // Highlight priority has measured its upper end already.
@@ -225,7 +265,7 @@ export function autoExposure(prefs: Prefs, spot?: UvRect | Uv): Promise<AutoResu
     const target = MIDDLE_GREY * 2 ** prefs.target;
     const metered = async (ev: number): Promise<number> => {
       if (mode !== "spot") return read(meteredValue(await photoFrame(session, { ev }, "scene"), mode));
-      if (!spot) throw new Stop("Drag a rectangle on the image, or click a spot, to meter.");
+      if (!spot) throw new Stop(MESSAGES.noSpot);
       const frame = await viewFrame(session, { ev });
       return read("x0" in spot ? meteredValue(frame, spot) : spotLuminance(frame, spot));
     };
@@ -242,14 +282,14 @@ export function autoWhites(prefs: Prefs): Promise<AutoResult> {
     const { min, max } = EXPOSURE_RANGES.whites;
     const found = await bisect(share, { lo: min, hi: max, limit: prefs.clip, steps: BISECT_STEPS, whole: true });
     if (!found.inRange && found.value === min) {
-      return failed(`Whites can't hold the highlights to ${percent(prefs.clip)} at the warning level: at ${signed(min)}, ${percent(found.reading)} of the photo reaches it${frames.note()}.`);
+      return failed(MESSAGES.whitesAtMin[frames.note()], { share: percent(prefs.clip), value: signed(min), reading: percent(found.reading) });
     }
     if (!found.inRange) {
-      return failed(`Whites can't bring ${percent(prefs.clip)} of the photo up to the highlight warning level: at ${signed(max)}, ${percent(found.reading)} reaches it${frames.note()}.`);
+      return failed(MESSAGES.whitesAtMax[frames.note()], { share: percent(prefs.clip), value: signed(max), reading: percent(found.reading) });
     }
     const whites = found.value;
     commit(session, exposurePatch({ whites }), "auto whites");
-    return { kind: "done", status: `Whites ${signed(whites)}${frames.note()}` };
+    return done(MESSAGES.whites[frames.note()], { value: signed(whites) });
   });
 }
 
@@ -261,14 +301,14 @@ export function autoBlacks(prefs: Prefs): Promise<AutoResult> {
     const { min, max } = EXPOSURE_RANGES.blacks;
     const found = await bisect(share, { lo: min, hi: max, limit: prefs.clip, steps: BISECT_STEPS, falling: true, whole: true });
     if (!found.inRange && found.value === min) {
-      return failed(`Blacks can't take ${percent(prefs.clip)} of the photo down to the shadow warning level: at ${signed(min)}, ${percent(found.reading)} reaches it${frames.note()}.`);
+      return failed(MESSAGES.blacksAtMin[frames.note()], { share: percent(prefs.clip), value: signed(min), reading: percent(found.reading) });
     }
     if (!found.inRange) {
-      return failed(`Blacks can't lift the shadows clear of the warning level: at ${signed(max)}, ${percent(found.reading)} of the photo reaches it${frames.note()}.`);
+      return failed(MESSAGES.blacksAtMax[frames.note()], { value: signed(max), reading: percent(found.reading) });
     }
     const blacks = found.value;
     commit(session, exposurePatch({ blacks }), "auto blacks");
-    return { kind: "done", status: `Blacks ${signed(blacks)}${frames.note()}` };
+    return done(MESSAGES.blacks[frames.note()], { value: signed(blacks) });
   });
 }
 
@@ -283,22 +323,22 @@ export function autoBlackLevel(prefs: Prefs): Promise<AutoResult> {
     const { min, max } = TONE_RANGES.black;
     const found = await bisect(share, { lo: min * 100, hi: max * 100, limit: prefs.clip, steps: BLACK_LEVEL_STEPS, whole: true });
     if (!found.inRange && found.value === min * 100) {
-      return failed(`Black level can't lift the shadows clear of the warning level: at ${level(min)}, ${percent(found.reading)} of the photo reaches it${frames.note()}.`);
+      return failed(MESSAGES.blackLevelAtMin[frames.note()], { value: level(min), reading: percent(found.reading) });
     }
     if (!found.inRange) {
-      return failed(`Black level can't take ${percent(prefs.clip)} of the photo down to the shadow warning level: at ${level(max)}, ${percent(found.reading)} reaches it${frames.note()}.`);
+      return failed(MESSAGES.blackLevelAtMax[frames.note()], { share: percent(prefs.clip), value: level(max), reading: percent(found.reading) });
     }
     const black = hundredths(found.value / 100);
     commit(session, tonePatch({ black }), "auto black level");
-    return { kind: "done", status: `Black level ${level(black)}${frames.note()}` };
+    return done(MESSAGES.blackLevel[frames.note()], { value: level(black) });
   });
 }
 
 /** A press across the view's frame, as the pick tool hands it over: null
  *  while the view holds no frame. */
 function onFrame(uv: FrameUv | null): Uv {
-  if (!uv) throw new Stop("The view has no image to measure yet.");
-  if (uv.x < 0 || uv.x > 1 || uv.y < 0 || uv.y > 1) throw new Stop("The press was off the image.");
+  if (!uv) throw new Stop(MESSAGES.noImage);
+  if (uv.x < 0 || uv.x > 1 || uv.y < 0 || uv.y > 1) throw new Stop(MESSAGES.offImage);
   return uv;
 }
 
@@ -307,22 +347,22 @@ export function measureSpot(press: FrameUv | null): Promise<AutoResult> {
     const session = begin();
     const uv = onFrame(press);
     const L = read(spotLuminance(await viewFrame(session, {}), uv));
-    if (!(L > 0)) throw new Stop("The spot is black: there is nothing to match.");
+    if (!(L > 0)) throw new Stop(MESSAGES.blackSpot);
     api.settings.set(KEYS.match, L);
-    return { kind: "done", status: `Measured ${signedEv(Math.log2(L / MIDDLE_GREY))} from middle grey` };
+    return done(MESSAGES.measured, { ev: signedEv(Math.log2(L / MIDDLE_GREY)) });
   });
 }
 
 export function matchSpot(press: FrameUv | null, prefs: Prefs): Promise<AutoResult> {
   return run(async () => {
-    if (prefs.match === null) throw new Stop("Measure a spot on a reference photo first.");
+    if (prefs.match === null) throw new Stop(MESSAGES.measureFirst);
     const session = begin();
     const uv = onFrame(press);
     const metered = async (ev: number) => read(spotLuminance(await viewFrame(session, { ev }), uv));
     const { ev } = await newtonStops(metered, session.exposure.ev, prefs.match, NEWTON);
     const placed = hundredths(ev);
     commit(session, exposurePatch({ ev: placed }), "match");
-    return { kind: "done", status: `Exposure ${signedEv(placed)}` };
+    return done(MESSAGES.exposure, { ev: signedEv(placed) });
   });
 }
 
@@ -335,11 +375,11 @@ export function cameraEc(photoId: string | null, photos: readonly CatalogPhoto[]
 
 export function undoCameraEc(): AutoResult {
   const s = develop();
-  if (!s.photoId) return failed(NO_PHOTO);
+  if (!s.photoId) return failed(MESSAGES.noPhoto);
   const ec = cameraEc(s.photoId);
-  if (ec === null) return failed("The camera recorded no exposure compensation.");
+  if (ec === null) return failed(MESSAGES.noCameraEc);
   const ev = clampTo(hundredths(-ec), EV_RANGE);
   s.setDynParams(exposurePatch({ ev }));
   void s.commitEdit("Advanced Exposure undo camera compensation");
-  return { kind: "done", status: `Exposure ${signedEv(ev)}` };
+  return done(MESSAGES.exposure, { ev: signedEv(ev) });
 }

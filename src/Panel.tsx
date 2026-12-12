@@ -83,7 +83,7 @@ const report: Report = (r) => void api.ui.notify(noticeOf(r));
 
 /** Runs `work` under a notice that shows it under way, then its result. */
 function measuring(work: () => Promise<AutoResult>): void {
-  const notice = api.ui.notify({ message: "Measuring…", progress: 0 });
+  const notice = api.ui.notify({ message: api.i18n.t("Measuring…"), progress: 0 });
   void work().then((r) => notice.update({ ...noticeOf(r), progress: null }));
 }
 
@@ -147,12 +147,13 @@ function ToneRows({ scope, preview, onAutoBlack }: ToneRowsProps) {
   const { Stack } = api.ui;
   const tone = readTone(scope.getParams());
   const writes = useRowWrites(scope);
+  const t = api.i18n.useT();
   return (
     <Stack gap={2}>
       {TONE_ROWS.map(({ key, label }) => (
         <Slider
           key={key}
-          label={label}
+          label={t(label)}
           value={snapTo(tone[key], TONE_RANGES[key])}
           min={TONE_RANGES[key].min}
           max={TONE_RANGES[key].max}
@@ -176,11 +177,12 @@ function PhotoPanel({ scope }: { scope: ParamScope }) {
   const exposure = readExposure(scope.getParams());
   const preview = useThresholdPreview(prefs);
   const writes = useRowWrites(scope);
+  const t = api.i18n.useT();
 
   const runAuto = () => {
     const now = readPrefs();
     if (now.mode === "spot") {
-      const hint = api.ui.notify("Drag a rectangle on the image, or click a spot. Esc cancels.");
+      const hint = api.ui.notify(t("Drag a rectangle on the image, or click a spot. Esc cancels."));
       api.develop.setAreaPick({
         onPick: (spot) => {
           hint.close();
@@ -203,7 +205,7 @@ function PhotoPanel({ scope }: { scope: ParamScope }) {
     <Slider
       key={key}
       icon={icon}
-      label={label}
+      label={t(label)}
       value={snapTo(exposure[key], EXPOSURE_RANGES[key])}
       min={EXPOSURE_RANGES[key].min}
       max={EXPOSURE_RANGES[key].max}
@@ -218,13 +220,13 @@ function PhotoPanel({ scope }: { scope: ParamScope }) {
 
   return (
     <>
-      <AutoButton title={`Auto exposure (${MODE_LABEL[prefs.mode]})`} disabled={!hasPhoto} onClick={runAuto} />
+      <AutoButton title={t("Auto exposure ({mode})", { mode: t(MODE_LABEL[prefs.mode]) })} disabled={!hasPhoto} onClick={runAuto} />
       <Stack gap={4}>
         <Stack gap={2}>{EXPOSURE_ROWS.map(({ key, label }) => row(key, label, label.toLowerCase(), `core.${key === "ev" ? "exposure" : key}`))}</Stack>
-        <Section title="Highlight compression">
+        <Section title={t("Highlight compression")}>
           <Stack gap={2}>{COMPRESSION_ROWS.map(({ key, label, commit }) => row(key, label, commit))}</Stack>
         </Section>
-        <Section title="Black level and midtones">
+        <Section title={t("Black level and midtones")}>
           <ToneRows scope={scope} preview={preview} onAutoBlack={() => measuring(() => autoBlackLevel(readPrefs()))} />
         </Section>
         <Metering prefs={prefs} />
@@ -241,23 +243,24 @@ function Metering({ prefs }: { prefs: Prefs }) {
   // Core's reset sends onChange and onCommit together, before a re-render, so
   // the commit reads the draft from a ref rather than this render's state.
   const draft = React.useRef<number | null>(null);
+  const t = api.i18n.useT();
   return (
-    <Section title="Metering">
+    <Section title={t("Metering")}>
       <Stack gap={6}>
         <Select
-          ariaLabel="Meter mode"
+          ariaLabel={t("Meter mode")}
           value={prefs.mode}
-          options={METER_MODES.map((m) => ({ value: m, label: MODE_LABEL[m] }))}
+          options={METER_MODES.map((m) => ({ value: m, label: t(MODE_LABEL[m]) }))}
           onChange={(v) => api.settings.set(KEYS.mode, v)}
         />
         <SegmentedControl
           size="sm"
           value={String(prefs.intensity)}
-          options={INTENSITIES.map((i) => ({ value: String(i), label: INTENSITY_LABEL[i], title: `${i} % of the metered change` }))}
+          options={INTENSITIES.map((i) => ({ value: String(i), label: t(INTENSITY_LABEL[i]), title: t("{percent} % of the metered change", { percent: i }) }))}
           onChange={(v) => api.settings.set(KEYS.intensity, Number(v))}
         />
         <Slider
-          label="Target"
+          label={t("Target")}
           value={snapTo(draftTarget ?? prefs.target, TARGET_RANGE)}
           min={TARGET_RANGE.min}
           max={TARGET_RANGE.max}
@@ -292,6 +295,7 @@ function Series({ report, measuring }: SeriesProps) {
   const ec = cameraEc(photoId, photos);
   const held = api.develop.usePickDragHeld();
   const [picking, setPicking] = React.useState<PickKind | null>(null);
+  const t = api.i18n.useT();
 
   // Core lets go of the tool on Escape, or when another extension takes it.
   React.useEffect(() => {
@@ -313,23 +317,23 @@ function Series({ report, measuring }: SeriesProps) {
       size="sm"
       active={picking === kind}
       aria-pressed={picking === kind}
-      title={`${title} (Esc cancels)`}
+      title={t(title)}
       disabled={!photoId}
       onClick={() => setPicking(picking === kind ? null : kind)}
     >
-      {label}
+      {t(label)}
     </Button>
   );
 
   return (
-    <Section title="Series">
+    <Section title={t("Series")}>
       <Row gap={6} wrap>
-        <Button size="sm" disabled={ec === null} onClick={() => report(undoCameraEc())} title="Set Exposure to cancel the compensation the camera was set to">
-          {ec === null ? "Undo camera EC" : `Undo camera EC (${signedEv(ec)})`}
+        <Button size="sm" disabled={ec === null} onClick={() => report(undoCameraEc())} title={t("Set Exposure to cancel the compensation the camera was set to")}>
+          {ec === null ? t("Undo camera EC") : t("Undo camera EC ({ev})", { ev: signedEv(ec) })}
         </Button>
         <Row gap={6}>
-          {pickButton("measure", "Measure", "Click a spot on the reference photo to keep its brightness")}
-          {pickButton("match", "Match", "Click the same subject on this photo to give it the measured brightness")}
+          {pickButton("measure", "Measure", "Click a spot on the reference photo to keep its brightness (Esc cancels)")}
+          {pickButton("match", "Match", "Click the same subject on this photo to give it the measured brightness (Esc cancels)")}
         </Row>
       </Row>
     </Section>

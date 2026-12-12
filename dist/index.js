@@ -152,50 +152,50 @@ function b(n) {
 	}
 	return i;
 }
-var x = (e) => te(e, g, _), S = () => x(t);
-function ne(e) {
+var x = (e) => te(e, g, _), ne = () => x(t);
+function re(e) {
 	let n = v(e), r = b(e);
 	return {
 		...y(Object.fromEntries(m.filter((e) => n[e] !== s[e]).map((e) => [e, s[e]]))),
 		...x(Object.fromEntries(g.filter((e) => r[e] !== t[e]).map((e) => [e, t[e]])))
 	};
 }
-var re = {
+var ie = {
 	off: 0,
 	highlights: 1,
 	shadows: 2
-}, ie = 3;
-function ae(e, t) {
+}, ae = 3;
+function oe(e, t) {
 	return {
-		[`${p}.mode`]: e === "shadows" && t.shadowRule === "any" ? ie : re[e],
+		[`${p}.mode`]: e === "shadows" && t.shadowRule === "any" ? ae : ie[e],
 		[`${p}.high`]: t.high,
 		[`${p}.low`]: t.low
 	};
 }
 //#endregion
 //#region src/metering.ts
-var oe = 2 ** -14, se = .35, C = (e) => e.width < 2 && e.height < 2, ce = (e, t) => a([
+var se = 2 ** -14, ce = .35, S = (e) => e.width < 2 && e.height < 2, le = (e, t) => a([
 	e.data[4 * t],
 	e.data[4 * t + 1],
 	e.data[4 * t + 2]
-]), w = (e, t) => ({
+]), C = (e, t) => ({
 	x: Math.min(e.width - 1, Math.max(0, Math.floor(t.x * e.width))),
 	y: Math.min(e.height - 1, Math.max(0, Math.floor(t.y * e.height)))
 });
-function T(e, t) {
-	if (C(e) || t.x < 0 || t.x > 1 || t.y < 0 || t.y > 1) return null;
-	let n = w(e, t), r = Math.max(2, .01 * Math.max(e.width, e.height)), i = Math.floor(r), a = 0, o = 0;
-	for (let t = Math.max(0, n.y - i); t <= Math.min(e.height - 1, n.y + i); t++) for (let s = Math.max(0, n.x - i); s <= Math.min(e.width - 1, n.x + i); s++) (s - n.x) ** 2 + (t - n.y) ** 2 > r * r || (a += ce(e, t * e.width + s), o++);
+function w(e, t) {
+	if (S(e) || t.x < 0 || t.x > 1 || t.y < 0 || t.y > 1) return null;
+	let n = C(e, t), r = Math.max(2, .01 * Math.max(e.width, e.height)), i = Math.floor(r), a = 0, o = 0;
+	for (let t = Math.max(0, n.y - i); t <= Math.min(e.height - 1, n.y + i); t++) for (let s = Math.max(0, n.x - i); s <= Math.min(e.width - 1, n.x + i); s++) (s - n.x) ** 2 + (t - n.y) ** 2 > r * r || (a += le(e, t * e.width + s), o++);
 	return o > 0 ? a / o : null;
 }
-function le(e, t) {
-	if (C(e)) return null;
+function ue(e, t) {
+	if (S(e)) return null;
 	let n = 0, r = 0, i = e.width - 1, a = e.height - 1;
 	if (typeof t == "object") {
-		let o = w(e, {
+		let o = C(e, {
 			x: Math.min(t.x0, t.x1),
 			y: Math.min(t.y0, t.y1)
-		}), s = w(e, {
+		}), s = C(e, {
 			x: Math.max(t.x0, t.x1),
 			y: Math.max(t.y0, t.y1)
 		});
@@ -213,30 +213,30 @@ function le(e, t) {
 			let n = 1;
 			if (t === "centre") {
 				let t = ((a + .5) / e.width - .5) / .5;
-				n = Math.exp(-(t * t + r * r) / (2 * se * se));
+				n = Math.exp(-(t * t + r * r) / (2 * ce * ce));
 			}
-			o += n, s += n * Math.log2(Math.max(ce(e, c * e.width + a), oe));
+			o += n, s += n * Math.log2(Math.max(le(e, c * e.width + a), se));
 		}
 	}
 	return o > 0 ? 2 ** (s / o) : null;
 }
-function ue(e, t) {
+function de(e, t) {
 	return e.sort(), e[Math.min(e.length - 1, Math.max(0, Math.round(t * (e.length - 1))))];
 }
-function de(e, t) {
-	if (C(e)) return null;
+function fe(e, t) {
+	if (S(e)) return null;
 	let n = e.width * e.height, r = new Float32Array(n);
 	for (let t = 0; t < n; t++) r[t] = Math.max(e.data[4 * t], e.data[4 * t + 1], e.data[4 * t + 2]);
-	return ue(r, t);
+	return de(r, t);
 }
-function fe(e, t) {
-	if (C(e)) return null;
+function pe(e, t) {
+	if (S(e)) return null;
 	let n = e.width * e.height, r = 0;
 	for (let i = 0; i < n; i++) (e.data[4 * i] >= t || e.data[4 * i + 1] >= t || e.data[4 * i + 2] >= t) && r++;
 	return r / n;
 }
-function pe(e, t, n = "all") {
-	if (C(e)) return null;
+function me(e, t, n = "all") {
+	if (S(e)) return null;
 	let r = e.width * e.height, i = 0;
 	for (let a = 0; a < r; a++) {
 		let [r, o, s] = [
@@ -250,39 +250,39 @@ function pe(e, t, n = "all") {
 }
 //#endregion
 //#region src/rt.ts
-var E, D;
-function me(e) {
-	D = e, E = e.react;
+var T, E;
+function he(e) {
+	E = e, T = e.react;
 }
 //#endregion
 //#region src/settings.ts
-var he = [
+var ge = [
 	"average",
 	"centre",
 	"spot",
 	"highlights",
 	"ettr"
-], O = {
+], D = {
 	average: "Average",
 	centre: "Centre-weighted",
 	spot: "Spot weighted",
 	highlights: "Highlight priority",
 	ettr: "Expose to the right"
-}, ge = [
+}, _e = [
 	25,
 	50,
 	75,
 	100
-], _e = {
+], ve = {
 	25: "Slight",
 	50: "Medium",
 	75: "Strong",
 	100: "Full"
-}, k = {
+}, O = {
 	min: -4,
 	max: 2,
 	step: .1
-}, A = {
+}, k = {
 	mode: "meterMode",
 	intensity: "intensity",
 	target: "meterTarget",
@@ -293,42 +293,42 @@ var he = [
 	clipShare: "clipShare",
 	clipFrame: "clipFrame",
 	ettrPercentile: "ettrPercentile"
-}, j = (e, t, n) => {
-	let i = D.settings.get(e, t);
+}, A = (e, t, n) => {
+	let i = E.settings.get(e, t);
 	return typeof i == "number" && Number.isFinite(i) ? r(i, n) : t;
 };
-function M() {
-	let e = D.settings.get(A.mode, "average"), t = D.settings.get(A.intensity, 100), n = D.settings.get(A.match, 0), r = D.settings.get(A.shadowRule, "all"), a = D.settings.get(A.clipFrame, "full");
+function j() {
+	let e = E.settings.get(k.mode, "average"), t = E.settings.get(k.intensity, 100), n = E.settings.get(k.match, 0), r = E.settings.get(k.shadowRule, "all"), a = E.settings.get(k.clipFrame, "full");
 	return {
-		mode: he.find((t) => t === e) ?? "average",
-		intensity: ge.find((e) => e === t) ?? 100,
-		target: i(j(A.target, 0, k), k),
+		mode: ge.find((t) => t === e) ?? "average",
+		intensity: _e.find((e) => e === t) ?? 100,
+		target: i(A(k.target, 0, O), O),
 		match: typeof n == "number" && n > 0 ? n : null,
-		high: j(A.highLevel, 250, {
+		high: A(k.highLevel, 250, {
 			min: 128,
 			max: 255
 		}) / 255,
-		low: j(A.lowLevel, 5, {
+		low: A(k.lowLevel, 5, {
 			min: 0,
 			max: 127
 		}) / 255,
 		shadowRule: r === "any" ? "any" : "all",
-		clip: j(A.clipShare, .1, {
+		clip: A(k.clipShare, .1, {
 			min: 0,
 			max: 5
 		}) / 100,
 		clipFrame: a === "small" ? "small" : "full",
-		ettr: j(A.ettrPercentile, 99.5, {
+		ettr: A(k.ettrPercentile, 99.5, {
 			min: 90,
 			max: 100
 		}) / 100
 	};
 }
-function ve() {
-	let [e, t] = E.useState(M);
-	return E.useEffect(() => D.settings.onChange(() => t(M())), []), e;
+function ye() {
+	let [e, t] = T.useState(j);
+	return T.useEffect(() => E.settings.onChange(() => t(j())), []), e;
 }
-var ye = {
+var be = {
 	title: "Advanced Exposure",
 	keywords: [
 		"clipping",
@@ -340,7 +340,7 @@ var ye = {
 	],
 	fields: [
 		{
-			key: A.highLevel,
+			key: k.highLevel,
 			label: "Highlight warning level",
 			hint: "On the 0–255 scale: the clipping view and Auto treat a channel at or above this as clipped. 255 is pure white.",
 			type: "number",
@@ -350,7 +350,7 @@ var ye = {
 			step: 1
 		},
 		{
-			key: A.lowLevel,
+			key: k.lowLevel,
 			label: "Shadow warning level",
 			hint: "On the 0–255 scale: the clipping view and Auto treat channels at or below this as crushed. 0 is pure black.",
 			type: "number",
@@ -360,7 +360,7 @@ var ye = {
 			step: 1
 		},
 		{
-			key: A.shadowRule,
+			key: k.shadowRule,
 			label: "Shadow warning counts",
 			hint: "Which crushed pixels the clipping view shows and Shift+double-click on Blacks or Black level counts: those dark in every channel, or in any one.",
 			type: "select",
@@ -374,7 +374,7 @@ var ye = {
 			}]
 		},
 		{
-			key: A.clipShare,
+			key: k.clipShare,
 			label: "Auto clip share (%)",
 			hint: "Shift+double-click on Whites, Blacks or Black level lets this share of the photo reach the warning level, counted on the frame Auto clip measurement names.",
 			type: "number",
@@ -384,7 +384,7 @@ var ye = {
 			step: .05
 		},
 		{
-			key: A.clipFrame,
+			key: k.clipFrame,
 			label: "Auto clip measurement",
 			hint: "How Shift+double-click on Whites, Blacks or Black level counts clipped pixels. Full size counts every pixel Develop renders, as an export at that size carries them. A small frame is quicker, but averages away the noise in the darkest and brightest pixels, so an export clips more than the share. While the view is zoomed in on part of the photo, Auto counts on the small frame.",
 			type: "select",
@@ -398,7 +398,7 @@ var ye = {
 			}]
 		},
 		{
-			key: A.ettrPercentile,
+			key: k.ettrPercentile,
 			label: "Expose to the right percentile (%)",
 			hint: "Expose to the right places this percentile of the photo's brightest channel on the highlight warning level.",
 			type: "number",
@@ -408,23 +408,53 @@ var ye = {
 			step: .1
 		}
 	]
-}, be = {
+}, xe = {
 	encoding: "linear",
 	primaries: "rec709"
-}, xe = {
+}, Se = {
 	encoding: "perceptual",
 	primaries: "rec709"
-}, N = o.ev, Se = {
+}, M = o.ev, Ce = {
 	tolerance: .01,
 	maxSteps: 4,
-	range: N
-}, P = 8, Ce = 10, we = .995, F = (e) => ({
+	range: M
+}, N = 8, we = 10, Te = .995, Ee = ", counted on a small frame while the view is zoomed in", De = ", counted on a small frame: the graphics card couldn't hold the full size", P = (e, t = "") => ({
+	full: e + t,
+	zoomed: e + Ee + t,
+	small: e + De + t
+}), F = {
+	noPhoto: "No photo is open.",
+	noFrame: "Couldn't measure the photo: this graphics card has no float render targets.",
+	movedOn: "The photo changed before the measurement finished.",
+	broke: "The measurement failed; see the console.",
+	noHighlights: "No highlights reach the warning level.",
+	noSpot: "Drag a rectangle on the image, or click a spot, to meter.",
+	noImage: "The view has no image to measure yet.",
+	offImage: "The press was off the image.",
+	blackSpot: "The spot is black: there is nothing to match.",
+	measureFirst: "Measure a spot on a reference photo first.",
+	noCameraEc: "The camera recorded no exposure compensation.",
+	exposure: "Exposure {ev}",
+	measured: "Measured {ev} from middle grey",
+	whites: P("Whites {value}"),
+	whitesAtMin: P("Whites can't hold the highlights to {share} at the warning level: at {value}, {reading} of the photo reaches it", "."),
+	whitesAtMax: P("Whites can't bring {share} of the photo up to the highlight warning level: at {value}, {reading} reaches it", "."),
+	blacks: P("Blacks {value}"),
+	blacksAtMin: P("Blacks can't take {share} of the photo down to the shadow warning level: at {value}, {reading} reaches it", "."),
+	blacksAtMax: P("Blacks can't lift the shadows clear of the warning level: at {value}, {reading} of the photo reaches it", "."),
+	blackLevel: P("Black level {value}"),
+	blackLevelAtMin: P("Black level can't lift the shadows clear of the warning level: at {value}, {reading} of the photo reaches it", "."),
+	blackLevelAtMax: P("Black level can't take {share} of the photo down to the shadow warning level: at {value}, {reading} reaches it", ".")
+}, I = (e, t) => ({
 	kind: "failed",
-	reason: e
-}), Te = "No photo is open.", Ee = "Couldn't measure the photo: this graphics card has no float render targets.", I = "The photo changed before the measurement finished.", De = ", counted on a small frame while the view is zoomed in", Oe = ", counted on a small frame: the graphics card couldn't hold the full size", L = class extends Error {}, R = () => D.stores.useDevelopStore.getState(), z = (e) => `${e >= 0 ? "+" : "−"}${Math.abs(e).toFixed(2)} EV`, B = (e) => `${e > 0 ? "+" : e < 0 ? "−" : ""}${Math.abs(e)}`, V = (e) => `${e > 0 ? "+" : e < 0 ? "−" : ""}${Math.abs(e).toFixed(2)} %`, H = (e) => `${Number((e * 100).toFixed(2))} %`;
-function U() {
-	let e = R();
-	if (!e.photoId) throw new L(Te);
+	reason: E.i18n.t(e, t)
+}), L = (e, t) => ({
+	kind: "done",
+	status: E.i18n.t(e, t)
+}), R = class extends Error {}, z = () => E.stores.useDevelopStore.getState(), B = (e) => `${e >= 0 ? "+" : "−"}${Math.abs(e).toFixed(2)} EV`, V = (e) => `${e > 0 ? "+" : e < 0 ? "−" : ""}${Math.abs(e)}`, H = (e) => `${e > 0 ? "+" : e < 0 ? "−" : ""}${Math.abs(e).toFixed(2)} %`, U = (e) => `${Number((e * 100).toFixed(2))} %`;
+function W() {
+	let e = z();
+	if (!e.photoId) throw new R(F.noPhoto);
 	return {
 		photoId: e.photoId,
 		params: e.previewParams ?? e.params,
@@ -432,95 +462,92 @@ function U() {
 		exposure: v(e.paramBag)
 	};
 }
-function W(e, t) {
-	if (R().photoId !== e.photoId) throw new L(I);
-	if (!t) throw new L(Ee);
+function G(e, t) {
+	if (z().photoId !== e.photoId) throw new R(F.movedOn);
+	if (!t) throw new R(F.noFrame);
 	return t;
 }
-var ke = (e, t, n) => ({
+var Oe = (e, t, n) => ({
 	...e.bag,
 	...y(t),
 	...x(t),
-	...n === "scene" ? S() : {}
+	...n === "scene" ? ne() : {}
 });
-async function G(e, t, n) {
-	return W(e, await D.develop.renderPhotoFloatFrame(e.photoId, e.params, {
+async function K(e, t, n) {
+	return G(e, await E.develop.renderPhotoFloatFrame(e.photoId, e.params, {
 		point: n === "scene" ? "scene" : "pre-output",
-		space: n === "scene" ? be : xe,
-		paramBag: ke(e, t, n)
+		space: n === "scene" ? xe : Se,
+		paramBag: Oe(e, t, n)
 	}));
 }
-async function Ae(e, t) {
-	let n = await D.develop.captureFloatFrame(e.params, {
+async function ke(e, t) {
+	let n = await E.develop.captureFloatFrame(e.params, {
 		point: "pre-output",
-		space: xe,
+		space: Se,
 		maxEdge: Infinity,
-		paramBag: ke(e, t, "output")
+		paramBag: Oe(e, t, "output")
 	});
-	if (R().photoId !== e.photoId) throw new L(I);
+	if (z().photoId !== e.photoId) throw new R(F.movedOn);
 	return n;
 }
-function je(e, t) {
+function Ae(e, t) {
 	let n = 1 / t.width + 1 / t.height;
 	return Math.abs(e.width / e.height / (t.width / t.height) - 1) <= n;
 }
-function K(e, t) {
-	let n = t.clipFrame === "small" ? "small" : null, r = "";
+function q(e, t) {
+	let n = t.clipFrame === "small" ? "small" : null, r = "full";
 	return {
 		async output(t) {
-			if (n === "small") return G(e, t, "output");
-			let i = await Ae(e, t);
-			if (n === "full") return W(e, i);
-			let a = await G(e, t, "output");
-			return i && je(i, a) ? (n = "full", i) : (n = "small", r = i ? De : Oe, a);
+			if (n === "small") return K(e, t, "output");
+			let i = await ke(e, t);
+			if (n === "full") return G(e, i);
+			let a = await K(e, t, "output");
+			return i && Ae(i, a) ? (n = "full", i) : (n = "small", r = i ? "zoomed" : "small", a);
 		},
 		note: () => r
 	};
 }
-async function q(e, t) {
-	return W(e, await D.develop.captureFloatFrame(e.params, {
+async function je(e, t) {
+	return G(e, await E.develop.captureFloatFrame(e.params, {
 		point: "scene",
-		space: be,
+		space: xe,
 		paramBag: {
 			...y(t),
-			...S()
+			...ne()
 		}
 	}));
 }
 var J = (e) => {
-	if (e === null) throw new L(Ee);
+	if (e === null) throw new R(F.noFrame);
 	return e;
 };
 async function Y(e) {
 	try {
 		return await e();
 	} catch (e) {
-		return e instanceof L ? F(e.message) : (console.warn("[advanced-exposure] measurement failed:", e), F("The measurement failed; see the console."));
+		return e instanceof R ? I(e.message) : (console.warn("[advanced-exposure] measurement failed:", e), I(F.broke));
 	}
 }
 function X(e, t, n) {
-	if (R().photoId !== e.photoId) throw new L(I);
-	let r = R().paramBag, i = {
+	if (z().photoId !== e.photoId) throw new R(F.movedOn);
+	let r = z().paramBag, i = {
 		...y(v(r)),
 		...x(b(r))
 	};
-	Object.entries(t).every(([e, t]) => i[e] === t) || (R().setDynParams(t), R().commitEdit(`Advanced Exposure ${n}`));
+	Object.entries(t).every(([e, t]) => i[e] === t) || (z().setDynParams(t), z().commitEdit(`Advanced Exposure ${n}`));
 }
 var Z = (e) => Number((Math.round(e * 100) / 100).toFixed(2));
 function Me(e, t, n, i) {
-	let a = e.exposure.ev, o = r(Z(a + n.intensity / 100 * (t - a)), N);
-	return X(e, y({ ev: o }), i), {
-		kind: "done",
-		status: `Exposure ${z(o)}`
-	};
+	let a = e.exposure.ev, o = r(Z(a + n.intensity / 100 * (t - a)), M);
+	return X(e, y({ ev: o }), i), L(F.exposure, { ev: B(o) });
 }
 function Ne(e, t) {
 	return Y(async () => {
-		let r = U(), i = r.exposure.ev, a = `auto (${O[e.mode]})`;
+		let r = W(), i = r.exposure.ev, a = `auto (${D[e.mode]})`;
 		if (e.mode === "highlights" || e.mode === "ettr") {
-			let t = e.mode === "highlights" ? we : e.ettr, n = async (e) => J(de(await G(r, { ev: e }, "output"), t));
-			if (e.mode === "highlights" && await n(i) <= e.high) return F("No highlights reach the warning level.");
-			let o = Math.max(N.min, i - 5), s = e.mode === "highlights" ? i : Math.min(N.max, i + 5), c = e.mode === "highlights" ? 7 : P;
+			let t = e.mode === "highlights" ? Te : e.ettr, n = async (e) => J(fe(await K(r, { ev: e }, "output"), t));
+			if (e.mode === "highlights" && await n(i) <= e.high) return I(F.noHighlights);
+			let o = Math.max(M.min, i - 5), s = e.mode === "highlights" ? i : Math.min(M.max, i + 5), c = e.mode === "highlights" ? 7 : N;
 			return Me(r, (await l(n, {
 				lo: o,
 				hi: s,
@@ -529,109 +556,113 @@ function Ne(e, t) {
 			})).value, e, a);
 		}
 		let o = e.mode, { ev: s } = await c(async (e) => {
-			if (o !== "spot") return J(le(await G(r, { ev: e }, "scene"), o));
-			if (!t) throw new L("Drag a rectangle on the image, or click a spot, to meter.");
-			let n = await q(r, { ev: e });
-			return J("x0" in t ? le(n, t) : T(n, t));
-		}, i, n * 2 ** e.target, Se);
+			if (o !== "spot") return J(ue(await K(r, { ev: e }, "scene"), o));
+			if (!t) throw new R(F.noSpot);
+			let n = await je(r, { ev: e });
+			return J("x0" in t ? ue(n, t) : w(n, t));
+		}, i, n * 2 ** e.target, Ce);
 		return Me(r, s, e, a);
 	});
 }
 function Pe(e) {
 	return Y(async () => {
-		let t = U(), n = K(t, e), r = async (t) => J(fe(await n.output({ whites: t }), e.high)), { min: i, max: a } = o.whites, s = await l(r, {
+		let t = W(), n = q(t, e), r = async (t) => J(pe(await n.output({ whites: t }), e.high)), { min: i, max: a } = o.whites, s = await l(r, {
 			lo: i,
 			hi: a,
 			limit: e.clip,
-			steps: P,
+			steps: N,
 			whole: !0
 		});
-		if (!s.inRange && s.value === i) return F(`Whites can't hold the highlights to ${H(e.clip)} at the warning level: at ${B(i)}, ${H(s.reading)} of the photo reaches it${n.note()}.`);
-		if (!s.inRange) return F(`Whites can't bring ${H(e.clip)} of the photo up to the highlight warning level: at ${B(a)}, ${H(s.reading)} reaches it${n.note()}.`);
+		if (!s.inRange && s.value === i) return I(F.whitesAtMin[n.note()], {
+			share: U(e.clip),
+			value: V(i),
+			reading: U(s.reading)
+		});
+		if (!s.inRange) return I(F.whitesAtMax[n.note()], {
+			share: U(e.clip),
+			value: V(a),
+			reading: U(s.reading)
+		});
 		let c = s.value;
-		return X(t, y({ whites: c }), "auto whites"), {
-			kind: "done",
-			status: `Whites ${B(c)}${n.note()}`
-		};
+		return X(t, y({ whites: c }), "auto whites"), L(F.whites[n.note()], { value: V(c) });
 	});
 }
 function Fe(e) {
 	return Y(async () => {
-		let t = U(), n = K(t, e), r = async (t) => J(pe(await n.output({ blacks: t }), e.low, e.shadowRule)), { min: i, max: a } = o.blacks, s = await l(r, {
+		let t = W(), n = q(t, e), r = async (t) => J(me(await n.output({ blacks: t }), e.low, e.shadowRule)), { min: i, max: a } = o.blacks, s = await l(r, {
 			lo: i,
 			hi: a,
 			limit: e.clip,
-			steps: P,
+			steps: N,
 			falling: !0,
 			whole: !0
 		});
-		if (!s.inRange && s.value === i) return F(`Blacks can't take ${H(e.clip)} of the photo down to the shadow warning level: at ${B(i)}, ${H(s.reading)} reaches it${n.note()}.`);
-		if (!s.inRange) return F(`Blacks can't lift the shadows clear of the warning level: at ${B(a)}, ${H(s.reading)} of the photo reaches it${n.note()}.`);
+		if (!s.inRange && s.value === i) return I(F.blacksAtMin[n.note()], {
+			share: U(e.clip),
+			value: V(i),
+			reading: U(s.reading)
+		});
+		if (!s.inRange) return I(F.blacksAtMax[n.note()], {
+			value: V(a),
+			reading: U(s.reading)
+		});
 		let c = s.value;
-		return X(t, y({ blacks: c }), "auto blacks"), {
-			kind: "done",
-			status: `Blacks ${B(c)}${n.note()}`
-		};
+		return X(t, y({ blacks: c }), "auto blacks"), L(F.blacks[n.note()], { value: V(c) });
 	});
 }
 function Ie(t) {
 	return Y(async () => {
-		let n = U(), r = K(n, t), i = async (e) => J(pe(await r.output({ black: e / 100 }), t.low, t.shadowRule)), { min: a, max: o } = e.black, s = await l(i, {
+		let n = W(), r = q(n, t), i = async (e) => J(me(await r.output({ black: e / 100 }), t.low, t.shadowRule)), { min: a, max: o } = e.black, s = await l(i, {
 			lo: a * 100,
 			hi: o * 100,
 			limit: t.clip,
-			steps: Ce,
+			steps: we,
 			whole: !0
 		});
-		if (!s.inRange && s.value === a * 100) return F(`Black level can't lift the shadows clear of the warning level: at ${V(a)}, ${H(s.reading)} of the photo reaches it${r.note()}.`);
-		if (!s.inRange) return F(`Black level can't take ${H(t.clip)} of the photo down to the shadow warning level: at ${V(o)}, ${H(s.reading)} reaches it${r.note()}.`);
+		if (!s.inRange && s.value === a * 100) return I(F.blackLevelAtMin[r.note()], {
+			value: H(a),
+			reading: U(s.reading)
+		});
+		if (!s.inRange) return I(F.blackLevelAtMax[r.note()], {
+			share: U(t.clip),
+			value: H(o),
+			reading: U(s.reading)
+		});
 		let c = Z(s.value / 100);
-		return X(n, x({ black: c }), "auto black level"), {
-			kind: "done",
-			status: `Black level ${V(c)}${r.note()}`
-		};
+		return X(n, x({ black: c }), "auto black level"), L(F.blackLevel[r.note()], { value: H(c) });
 	});
 }
 function Le(e) {
-	if (!e) throw new L("The view has no image to measure yet.");
-	if (e.x < 0 || e.x > 1 || e.y < 0 || e.y > 1) throw new L("The press was off the image.");
+	if (!e) throw new R(F.noImage);
+	if (e.x < 0 || e.x > 1 || e.y < 0 || e.y > 1) throw new R(F.offImage);
 	return e;
 }
 function Re(e) {
 	return Y(async () => {
-		let t = U(), r = Le(e), i = J(T(await q(t, {}), r));
-		if (!(i > 0)) throw new L("The spot is black: there is nothing to match.");
-		return D.settings.set(A.match, i), {
-			kind: "done",
-			status: `Measured ${z(Math.log2(i / n))} from middle grey`
-		};
+		let t = W(), r = Le(e), i = J(w(await je(t, {}), r));
+		if (!(i > 0)) throw new R(F.blackSpot);
+		return E.settings.set(k.match, i), L(F.measured, { ev: B(Math.log2(i / n)) });
 	});
 }
 function ze(e, t) {
 	return Y(async () => {
-		if (t.match === null) throw new L("Measure a spot on a reference photo first.");
-		let n = U(), r = Le(e), { ev: i } = await c(async (e) => J(T(await q(n, { ev: e }), r)), n.exposure.ev, t.match, Se), a = Z(i);
-		return X(n, y({ ev: a }), "match"), {
-			kind: "done",
-			status: `Exposure ${z(a)}`
-		};
+		if (t.match === null) throw new R(F.measureFirst);
+		let n = W(), r = Le(e), { ev: i } = await c(async (e) => J(w(await je(n, { ev: e }), r)), n.exposure.ev, t.match, Ce), a = Z(i);
+		return X(n, y({ ev: a }), "match"), L(F.exposure, { ev: B(a) });
 	});
 }
-function Be(e, t = D.stores.useCatalogStore.getState().photos) {
+function Be(e, t = E.stores.useCatalogStore.getState().photos) {
 	if (!e) return null;
 	let n = t.find((t) => t.id === e)?.exif.exposureCompensation;
 	return typeof n == "number" && Number.isFinite(n) && n !== 0 ? n : null;
 }
 function Ve() {
-	let e = R();
-	if (!e.photoId) return F(Te);
+	let e = z();
+	if (!e.photoId) return I(F.noPhoto);
 	let t = Be(e.photoId);
-	if (t === null) return F("The camera recorded no exposure compensation.");
-	let n = r(Z(-t), N);
-	return e.setDynParams(y({ ev: n })), e.commitEdit("Advanced Exposure undo camera compensation"), {
-		kind: "done",
-		status: `Exposure ${z(n)}`
-	};
+	if (t === null) return I(F.noCameraEc);
+	let n = r(Z(-t), M);
+	return e.setDynParams(y({ ev: n })), e.commitEdit("Advanced Exposure undo camera compensation"), L(F.exposure, { ev: B(n) });
 }
 //#endregion
 //#region src/Panel.tsx
@@ -689,10 +720,10 @@ var He = [
 } : {
 	message: e.reason,
 	tone: "warning"
-}, qe = (e) => void D.ui.notify(Ke(e));
+}, qe = (e) => void E.ui.notify(Ke(e));
 function Q(e) {
-	let t = D.ui.notify({
-		message: "Measuring…",
+	let t = E.ui.notify({
+		message: E.i18n.t("Measuring…"),
 		progress: 0
 	});
 	e().then((e) => t.update({
@@ -701,15 +732,15 @@ function Q(e) {
 	}));
 }
 function Je(e) {
-	let t = E.useRef(!1);
-	return E.useEffect(() => () => {
-		t.current && D.develop.setViewValues(null);
+	let t = T.useRef(!1);
+	return T.useEffect(() => () => {
+		t.current && E.develop.setViewValues(null);
 	}, []), (n) => n && ((r) => {
-		t.current = r, D.develop.setViewValues(r ? ae(n, e) : null);
+		t.current = r, E.develop.setViewValues(r ? oe(n, e) : null);
 	});
 }
 function Ye(e) {
-	let t = E.useRef(/* @__PURE__ */ new Map());
+	let t = T.useRef(/* @__PURE__ */ new Map());
 	return {
 		change(n, r, i) {
 			let a = t.current.get(n) ?? e.getParams()[n] === void 0;
@@ -721,17 +752,17 @@ function Ye(e) {
 	};
 }
 function Xe() {
-	let { Stack: e } = D.ui, t = D.develop.useParamScope();
-	return /* @__PURE__ */ E.createElement(e, {
+	let { Stack: e } = E.ui, t = E.develop.useParamScope();
+	return /* @__PURE__ */ T.createElement(e, {
 		gap: 0,
 		style: t.maskId === null ? { padding: 12 } : void 0
-	}, t.maskId === null ? /* @__PURE__ */ E.createElement(Qe, { scope: t }) : /* @__PURE__ */ E.createElement(Ze, { scope: t }));
+	}, t.maskId === null ? /* @__PURE__ */ T.createElement(Qe, { scope: t }) : /* @__PURE__ */ T.createElement(Ze, { scope: t }));
 }
 function Ze({ scope: n, preview: r, onAutoBlack: a }) {
-	let { Slider: o } = D.components, { Stack: s } = D.ui, c = b(n.getParams()), l = Ye(n);
-	return /* @__PURE__ */ E.createElement(s, { gap: 2 }, We.map(({ key: n, label: s }) => /* @__PURE__ */ E.createElement(o, {
+	let { Slider: o } = E.components, { Stack: s } = E.ui, c = b(n.getParams()), l = Ye(n), u = E.i18n.useT();
+	return /* @__PURE__ */ T.createElement(s, { gap: 2 }, We.map(({ key: n, label: s }) => /* @__PURE__ */ T.createElement(o, {
 		key: n,
-		label: s,
+		label: u(s),
 		value: i(c[n], e[n]),
 		min: e[n].min,
 		max: e[n].max,
@@ -744,25 +775,25 @@ function Ze({ scope: n, preview: r, onAutoBlack: a }) {
 	})));
 }
 function Qe({ scope: e }) {
-	let { AutoButton: t, Slider: n } = D.components, { Section: r, Stack: a } = D.ui, c = ve(), l = D.stores.useDevelopStore((e) => e.photoId !== null), u = v(e.getParams()), d = Je(c), f = Ye(e), p = () => {
-		let e = M();
+	let { AutoButton: t, Slider: n } = E.components, { Section: r, Stack: a } = E.ui, c = ye(), l = E.stores.useDevelopStore((e) => e.photoId !== null), u = v(e.getParams()), d = Je(c), f = Ye(e), p = E.i18n.useT(), m = () => {
+		let e = j();
 		if (e.mode === "spot") {
-			let e = D.ui.notify("Drag a rectangle on the image, or click a spot. Esc cancels.");
-			D.develop.setAreaPick({
+			let e = E.ui.notify(p("Drag a rectangle on the image, or click a spot. Esc cancels."));
+			E.develop.setAreaPick({
 				onPick: (t) => {
-					e.close(), Q(() => Ne(M(), t));
+					e.close(), Q(() => Ne(j(), t));
 				},
 				onCancel: () => e.close()
 			});
 		} else Q(() => Ne(e));
-	}, m = {
-		ev: p,
-		whites: () => Q(() => Pe(M())),
-		blacks: () => Q(() => Fe(M()))
-	}, g = (e, t, r = t.toLowerCase(), a) => /* @__PURE__ */ E.createElement(n, {
+	}, g = {
+		ev: m,
+		whites: () => Q(() => Pe(j())),
+		blacks: () => Q(() => Fe(j()))
+	}, _ = (e, t, r = t.toLowerCase(), a) => /* @__PURE__ */ T.createElement(n, {
 		key: e,
 		icon: a,
-		label: t,
+		label: p(t),
 		value: i(u[e], o[e]),
 		min: o[e].min,
 		max: o[e].max,
@@ -771,79 +802,79 @@ function Qe({ scope: e }) {
 		onChange: (t) => f.change(h(e), t, s[e]),
 		onCommit: () => f.commit(h(e), `Advanced Exposure ${r}`),
 		onModifierPreview: d(Ge[e]),
-		onAuto: m[e]
+		onAuto: g[e]
 	});
-	return /* @__PURE__ */ E.createElement(E.Fragment, null, /* @__PURE__ */ E.createElement(t, {
-		title: `Auto exposure (${O[c.mode]})`,
+	return /* @__PURE__ */ T.createElement(T.Fragment, null, /* @__PURE__ */ T.createElement(t, {
+		title: p("Auto exposure ({mode})", { mode: p(D[c.mode]) }),
 		disabled: !l,
-		onClick: p
-	}), /* @__PURE__ */ E.createElement(a, { gap: 4 }, /* @__PURE__ */ E.createElement(a, { gap: 2 }, He.map(({ key: e, label: t }) => g(e, t, t.toLowerCase(), `core.${e === "ev" ? "exposure" : e}`))), /* @__PURE__ */ E.createElement(r, { title: "Highlight compression" }, /* @__PURE__ */ E.createElement(a, { gap: 2 }, Ue.map(({ key: e, label: t, commit: n }) => g(e, t, n)))), /* @__PURE__ */ E.createElement(r, { title: "Black level and midtones" }, /* @__PURE__ */ E.createElement(Ze, {
+		onClick: m
+	}), /* @__PURE__ */ T.createElement(a, { gap: 4 }, /* @__PURE__ */ T.createElement(a, { gap: 2 }, He.map(({ key: e, label: t }) => _(e, t, t.toLowerCase(), `core.${e === "ev" ? "exposure" : e}`))), /* @__PURE__ */ T.createElement(r, { title: p("Highlight compression") }, /* @__PURE__ */ T.createElement(a, { gap: 2 }, Ue.map(({ key: e, label: t, commit: n }) => _(e, t, n)))), /* @__PURE__ */ T.createElement(r, { title: p("Black level and midtones") }, /* @__PURE__ */ T.createElement(Ze, {
 		scope: e,
 		preview: d,
-		onAutoBlack: () => Q(() => Ie(M()))
-	})), /* @__PURE__ */ E.createElement($e, { prefs: c }), /* @__PURE__ */ E.createElement(et, {
+		onAutoBlack: () => Q(() => Ie(j()))
+	})), /* @__PURE__ */ T.createElement($e, { prefs: c }), /* @__PURE__ */ T.createElement(et, {
 		report: qe,
 		measuring: Q
 	})));
 }
 function $e({ prefs: e }) {
-	let { Slider: t } = D.components, { Section: n, Select: r, SegmentedControl: a, Stack: o } = D.ui, [s, c] = E.useState(null), l = E.useRef(null);
-	return /* @__PURE__ */ E.createElement(n, { title: "Metering" }, /* @__PURE__ */ E.createElement(o, { gap: 6 }, /* @__PURE__ */ E.createElement(r, {
-		ariaLabel: "Meter mode",
+	let { Slider: t } = E.components, { Section: n, Select: r, SegmentedControl: a, Stack: o } = E.ui, [s, c] = T.useState(null), l = T.useRef(null), u = E.i18n.useT();
+	return /* @__PURE__ */ T.createElement(n, { title: u("Metering") }, /* @__PURE__ */ T.createElement(o, { gap: 6 }, /* @__PURE__ */ T.createElement(r, {
+		ariaLabel: u("Meter mode"),
 		value: e.mode,
-		options: he.map((e) => ({
+		options: ge.map((e) => ({
 			value: e,
-			label: O[e]
+			label: u(D[e])
 		})),
-		onChange: (e) => D.settings.set(A.mode, e)
-	}), /* @__PURE__ */ E.createElement(a, {
+		onChange: (e) => E.settings.set(k.mode, e)
+	}), /* @__PURE__ */ T.createElement(a, {
 		size: "sm",
 		value: String(e.intensity),
-		options: ge.map((e) => ({
+		options: _e.map((e) => ({
 			value: String(e),
-			label: _e[e],
-			title: `${e} % of the metered change`
+			label: u(ve[e]),
+			title: u("{percent} % of the metered change", { percent: e })
 		})),
-		onChange: (e) => D.settings.set(A.intensity, Number(e))
-	}), /* @__PURE__ */ E.createElement(t, {
-		label: "Target",
-		value: i(s ?? e.target, k),
-		min: k.min,
-		max: k.max,
-		step: k.step,
+		onChange: (e) => E.settings.set(k.intensity, Number(e))
+	}), /* @__PURE__ */ T.createElement(t, {
+		label: u("Target"),
+		value: i(s ?? e.target, O),
+		min: O.min,
+		max: O.max,
+		step: O.step,
 		defaultValue: 0,
 		onChange: (e) => {
-			l.current = i(e, k), c(l.current);
+			l.current = i(e, O), c(l.current);
 		},
 		onCommit: () => {
-			l.current !== null && D.settings.set(A.target, l.current), l.current = null, c(null);
+			l.current !== null && E.settings.set(k.target, l.current), l.current = null, c(null);
 		}
 	})));
 }
 function et({ report: e, measuring: t }) {
-	let { Button: n, Row: r, Section: i } = D.ui, a = D.stores.useDevelopStore((e) => e.photoId), o = Be(a, D.stores.useCatalogStore((e) => e.photos)), s = D.develop.usePickDragHeld(), [c, l] = E.useState(null);
-	E.useEffect(() => {
+	let { Button: n, Row: r, Section: i } = E.ui, a = E.stores.useDevelopStore((e) => e.photoId), o = Be(a, E.stores.useCatalogStore((e) => e.photos)), s = E.develop.usePickDragHeld(), [c, l] = T.useState(null), u = E.i18n.useT();
+	T.useEffect(() => {
 		s || l(null);
-	}, [s]), E.useEffect(() => c ? (D.develop.setPickDrag({ onPress: (e, n = null) => {
-		l(null), t(() => c === "measure" ? Re(n) : ze(n, M()));
-	} }), () => D.develop.setPickDrag(null)) : void 0, [c, t]);
-	let u = (e, t, r) => /* @__PURE__ */ E.createElement(n, {
+	}, [s]), T.useEffect(() => c ? (E.develop.setPickDrag({ onPress: (e, n = null) => {
+		l(null), t(() => c === "measure" ? Re(n) : ze(n, j()));
+	} }), () => E.develop.setPickDrag(null)) : void 0, [c, t]);
+	let d = (e, t, r) => /* @__PURE__ */ T.createElement(n, {
 		size: "sm",
 		active: c === e,
 		"aria-pressed": c === e,
-		title: `${r} (Esc cancels)`,
+		title: u(r),
 		disabled: !a,
 		onClick: () => l(c === e ? null : e)
-	}, t);
-	return /* @__PURE__ */ E.createElement(i, { title: "Series" }, /* @__PURE__ */ E.createElement(r, {
+	}, u(t));
+	return /* @__PURE__ */ T.createElement(i, { title: u("Series") }, /* @__PURE__ */ T.createElement(r, {
 		gap: 6,
 		wrap: !0
-	}, /* @__PURE__ */ E.createElement(n, {
+	}, /* @__PURE__ */ T.createElement(n, {
 		size: "sm",
 		disabled: o === null,
 		onClick: () => e(Ve()),
-		title: "Set Exposure to cancel the compensation the camera was set to"
-	}, o === null ? "Undo camera EC" : `Undo camera EC (${z(o)})`), /* @__PURE__ */ E.createElement(r, { gap: 6 }, u("measure", "Measure", "Click a spot on the reference photo to keep its brightness"), u("match", "Match", "Click the same subject on this photo to give it the measured brightness"))));
+		title: u("Set Exposure to cancel the compensation the camera was set to")
+	}, o === null ? u("Undo camera EC") : u("Undo camera EC ({ev})", { ev: B(o) })), /* @__PURE__ */ T.createElement(r, { gap: 6 }, d("measure", "Measure", "Click a spot on the reference photo to keep its brightness (Esc cancels)"), d("match", "Match", "Click the same subject on this photo to give it the measured brightness (Esc cancels)"))));
 }
 //#endregion
 //#region src/stage.ts
@@ -954,7 +985,7 @@ function ct() {
 //#region src/index.tsx
 var lt = `${u}.panel`, ut = (e) => [...m.filter((t) => h(t) in e).map((e) => rt[e]), ...g.filter((t) => _(t) in e).map((e) => $[e])].join(" · ");
 function dt(e) {
-	me(e), e.registerProcessingStage(it()), e.registerProcessingStage(ot()), e.registerProcessingStage(ct()), e.registerPanel({
+	he(e), e.registerProcessingStage(it()), e.registerProcessingStage(ot()), e.registerProcessingStage(ct()), e.registerPanel({
 		id: lt,
 		title: "Advanced Exposure",
 		component: Xe,
@@ -965,14 +996,14 @@ function dt(e) {
 		},
 		modules: ["develop"],
 		onReset: () => {
-			let t = e.stores.useDevelopStore.getState(), n = ne(t.paramBag);
+			let t = e.stores.useDevelopStore.getState(), n = re(t.paramBag);
 			Object.keys(n).length !== 0 && (t.setDynParams(n), t.commitEdit("Advanced Exposure reset", { detail: ut(n) }));
 		},
 		mask: {
 			component: Xe,
 			owns: g.map(_)
 		}
-	}), e.registerSettings(ye);
+	}), e.registerSettings(be);
 }
 //#endregion
 export { lt as PANEL_ID, dt as activate };
